@@ -1,0 +1,22 @@
+services:
+  marketing:
+    build: .
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:3004:3004"
+    env_file:
+      - /etc/codifika-marketing.env
+    environment:
+      NODE_ENV: production
+      MARKETING_LOCAL_MODE: "false"
+      MARKETING_SEND_ENABLED: "false"
+    volumes:
+      - marketing-data:/var/lib/codifika-marketing
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  marketing-data:

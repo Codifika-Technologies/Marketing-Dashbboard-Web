@@ -1,0 +1,690 @@
+.page {
+  --login-dark: #0b2333;
+  --login-primary: #10394f;
+  --login-secondary: #4b748c;
+  --login-accent: #99c8db;
+  --login-light: #fff;
+  --login-surface: #f4f6f8;
+  --login-text: #15232e;
+  --login-border: #d5dfe5;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  background: var(--login-light);
+  color: var(--login-text);
+  font-family: var(--font-inter), sans-serif;
+}
+.identity {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  padding: 40px clamp(32px, 4.4vw, 84px) 28px;
+  background: var(--login-dark);
+  color: var(--login-light);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 12px;
+  text-decoration: none;
+}
+.brand img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+.brand > span {
+  font-size: clamp(10px, 1.05vw, 14px);
+  font-weight: 650;
+  letter-spacing: 0.1em;
+}
+.brand small {
+  display: block;
+  margin-top: 5px;
+  color: var(--login-accent);
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 0.4em;
+}
+.intro {
+  margin-top: clamp(44px, 10dvh, 112px);
+  animation: login-enter 220ms ease-out both;
+}
+.eyebrow {
+  display: block;
+  font-size: 10px;
+  font-weight: 550;
+  line-height: 1.6;
+  letter-spacing: 0.18em;
+}
+.intro .eyebrow {
+  color: var(--login-accent);
+}
+.intro h2 {
+  margin-top: 24px;
+  color: inherit;
+  font-family: inherit;
+  font-size: clamp(30px, 3.15vw, 50px);
+  font-weight: 500;
+  letter-spacing: -0.055em;
+  line-height: 1.15;
+}
+.intro > p {
+  max-width: 355px;
+  margin-top: 24px;
+  color: #b9d4e1;
+  font-size: 13px;
+  line-height: 1.85;
+}
+.identityFooter {
+  color: var(--login-accent);
+  font-size: 9px;
+  line-height: 1.5;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+.access {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: 34px clamp(32px, 5.2vw, 100px) 24px;
+}
+.privatePortal {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  color: #536c7d;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.privatePortal > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #397c68;
+}
+.formArea {
+  align-self: center;
+  width: min(100%, 400px);
+  margin: 34px auto;
+  animation: login-enter 220ms ease-out both;
+}
+.formArea .eyebrow {
+  color: var(--login-secondary);
+}
+.formArea h1 {
+  margin-top: 14px;
+  font-family: inherit;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.055em;
+}
+.description {
+  margin-top: 14px;
+  color: #536c7d;
+  font-size: 13px;
+  line-height: 1.75;
+}
+.formArea form {
+  margin-top: 32px;
+}
+.field + .field {
+  margin-top: 20px;
+  animation: login-enter 200ms ease-out both;
+}
+.field label {
+  color: var(--login-text);
+  font-size: 12px;
+  font-weight: 500;
+  margin-bottom: 8px;
+}
+.field input {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid var(--login-border);
+  border-radius: 6px;
+  background: var(--login-light);
+  padding: 11px 14px;
+  color: var(--login-text);
+  font-size: 14px;
+  transition:
+    border-color 180ms,
+    background 180ms;
+}
+.field input::placeholder {
+  color: #687d8c;
+  opacity: 1;
+}
+.field input:hover {
+  border-color: #8299a8;
+}
+.field input:focus-visible {
+  outline: 2px solid var(--login-secondary);
+  outline-offset: 2px;
+  border-color: var(--login-primary);
+}
+.passwordField {
+  position: relative;
+}
+.passwordField input {
+  padding-right: 52px;
+}
+.revealPassword {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #536c7d;
+}
+.revealPassword:hover {
+  color: var(--login-primary);
+  background: var(--login-surface);
+}
+.submit {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--login-primary);
+  border-radius: 6px;
+  padding: 12px 16px;
+  background: var(--login-primary);
+  color: var(--login-light);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+  text-align: left;
+  text-decoration: none;
+  transition:
+    background 200ms,
+    border-color 200ms;
+}
+.submit > svg {
+  margin-left: auto;
+}
+.submit:hover:not(:disabled) {
+  background: #1b4c65;
+  border-color: #1b4c65;
+}
+.submit:disabled {
+  opacity: 1;
+  background: #587183;
+  border-color: #587183;
+}
+.page a:focus-visible,
+.page button:focus-visible {
+  outline: 2px solid var(--login-secondary);
+  outline-offset: 4px;
+}
+.identity a:focus-visible {
+  outline-color: var(--login-accent);
+}
+.status {
+  margin-top: 14px;
+  color: #405c6e;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.status:empty {
+  display: none;
+}
+.formArea form[aria-busy='true'] ~ .status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.mode {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  color: var(--login-primary);
+  font-size: 11px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 180ms;
+}
+.mode:hover {
+  color: #246180;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.mode {
+  width: 100%;
+  margin-top: 20px;
+  border: 0;
+  border-top: 1px solid #e2e8ec;
+  padding: 12px 0 0;
+  background: transparent;
+  text-align: left;
+}
+.bottom {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid #e2e8ec;
+  padding-top: 14px;
+  color: #536c7d;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.registration {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  border-top: 1px solid var(--login-border);
+  margin-top: 16px;
+  padding-top: 16px;
+  color: #536c7d;
+  font-size: 12px;
+}
+.registerButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 9px 14px;
+  border: 1px solid var(--login-border);
+  border-radius: 6px;
+  color: var(--login-primary);
+  background: var(--login-light);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    border-color 180ms,
+    background 180ms;
+}
+.registerButton:hover {
+  background: var(--login-surface);
+  border-color: var(--login-secondary);
+}
+.passwordHelp {
+  color: #536c7d;
+  font-size: 11px;
+  margin-top: 6px;
+  line-height: 1.5;
+}
+.registrationForm {
+  margin-block: 24px;
+}
+.registrationForm form {
+  margin-top: 22px;
+}
+.registrationForm .field + .field {
+  margin-top: 14px;
+}
+.registrationSuccess {
+  color: var(--login-primary);
+  margin-top: 24px;
+  border: 1px solid var(--login-border);
+  border-radius: 6px;
+  padding: 16px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.registrationSuccess svg {
+  display: block;
+  margin-bottom: 8px;
+}
+.honeypot {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.spinner {
+  width: 15px;
+  height: 15px;
+  border: 1px solid #ffffff70;
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: login-spin 800ms linear infinite;
+}
+.loadingPage {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: #0b2333;
+  text-align: center;
+}
+.loadingPanel {
+  width: min(100%, 360px);
+  padding: 24px;
+}
+.loadingPanel p {
+  color: #b9d4e1;
+  font-size: 13px;
+  margin-top: 22px;
+}
+.loadingMark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  margin: auto;
+}
+.loadingMark::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid #99c8db40;
+  border-top-color: #99c8db;
+  border-radius: 50%;
+  animation: login-spin 1.25s linear infinite;
+}
+.loadingMark img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+@keyframes login-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes login-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 899px) {
+  .page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .identity {
+    padding: 18px 28px;
+  }
+  .brand img {
+    width: 34px;
+    height: 34px;
+  }
+  .brand > span {
+    font-size: 11px;
+  }
+  .brand small {
+    font-size: 7px;
+  }
+  .intro,
+  .identityFooter {
+    display: none;
+  }
+  .access {
+    padding: 22px max(24px, calc((100vw - 540px) / 2)) 16px;
+  }
+  .privatePortal {
+    justify-content: flex-start;
+  }
+  .formArea {
+    margin-block: 28px;
+  }
+  .formArea h1 {
+    font-size: 32px;
+  }
+  .field input {
+    font-size: 16px;
+  }
+}
+@media (max-height: 740px) {
+  .identity {
+    padding-top: 26px;
+    padding-bottom: 20px;
+  }
+  .intro {
+    margin-top: 40px;
+  }
+  .intro h2 {
+    margin-top: 20px;
+  }
+  .intro > p {
+    margin-top: 18px;
+  }
+  .access {
+    padding-top: 24px;
+    padding-bottom: 16px;
+  }
+  .formArea {
+    margin-block: 24px;
+  }
+  .formArea form {
+    margin-top: 24px;
+  }
+  .field + .field {
+    margin-top: 16px;
+  }
+  .help {
+    margin-top: 8px;
+  }
+}
+@media (max-width: 899px) and (max-height: 740px) {
+  .identity {
+    padding-block: 14px;
+  }
+  .access {
+    padding-top: 16px;
+    padding-bottom: 12px;
+  }
+  .formArea {
+    margin-block: 12px;
+  }
+  .formArea h1 {
+    margin-top: 10px;
+    font-size: 30px;
+  }
+  .description {
+    margin-top: 10px;
+  }
+  .formArea form {
+    margin-top: 16px;
+  }
+  .submit {
+    margin-top: 20px;
+  }
+  .preview,
+  .mode {
+    margin-top: 12px;
+    padding-top: 8px;
+  }
+  .mode + .preview {
+    margin-top: 0;
+    padding-top: 0;
+  }
+  .help {
+    margin-top: 4px;
+  }
+  .bottom {
+    padding-top: 10px;
+  }
+}
+@media (max-height: 820px), (max-width: 899px) {
+  .registrationPage .access {
+    padding-block: 20px 14px;
+  }
+  .registrationPage .intro {
+    margin-top: clamp(16px, 5dvh, 44px);
+  }
+  .registrationPage .registrationForm {
+    margin-block: 12px;
+  }
+  .registrationPage .formArea h1 {
+    margin-top: 8px;
+    font-size: 30px;
+  }
+  .registrationPage .description {
+    margin-top: 8px;
+    line-height: 1.5;
+  }
+  .registrationPage form {
+    margin-top: 16px;
+  }
+  .registrationPage .field + .field {
+    margin-top: 10px;
+  }
+  .registrationPage .field label {
+    margin-bottom: 4px;
+  }
+  .registrationPage .field input {
+    min-height: 44px;
+    padding-block: 9px;
+  }
+  .registrationPage .revealPassword {
+    top: 0;
+  }
+  .registrationPage .passwordHelp {
+    margin-top: 4px;
+  }
+  .registrationPage .submit {
+    min-height: 44px;
+    margin-top: 16px;
+    padding-block: 10px;
+  }
+  .registrationPage .registration {
+    margin-top: 12px;
+    padding-top: 10px;
+    gap: 8px;
+  }
+  .registrationPage .bottom {
+    padding-top: 8px;
+  }
+}
+@media (max-width: 899px) and (max-height: 740px) {
+  .registrationPage .identity {
+    padding-block: 10px;
+  }
+  .registrationPage .access {
+    grid-template-rows: 1fr auto;
+    padding-block: 12px 10px;
+  }
+  .registrationPage .privatePortal,
+  .registrationPage .formArea > .eyebrow {
+    display: none;
+  }
+  .registrationPage .formArea h1 {
+    margin-top: 0;
+    font-size: 28px;
+  }
+  .registrationPage .description {
+    font-size: 12px;
+  }
+  .registrationPage .registrationForm {
+    margin-block: 8px;
+  }
+  .registrationPage form {
+    margin-top: 12px;
+  }
+  .registrationPage .field + .field {
+    margin-top: 8px;
+  }
+  .registrationPage .field label {
+    line-height: 1.25;
+  }
+  .registrationPage .submit {
+    margin-top: 12px;
+  }
+  .registrationPage .registration {
+    margin-top: 8px;
+    padding-top: 8px;
+    font-size: 11px;
+  }
+  .registrationPage .registerButton {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+}
+@media (max-height: 620px) {
+  .registrationPage .bottom,
+  .registrationPage .identityFooter {
+    display: none;
+  }
+  .registrationPage .access {
+    grid-template-rows: 1fr;
+    padding-block: 6px;
+  }
+  .registrationPage .privatePortal,
+  .registrationPage .formArea > .eyebrow {
+    display: none;
+  }
+  .registrationPage .registrationForm {
+    margin-block: 0;
+  }
+  .registrationPage .field input {
+    line-height: 1.25;
+  }
+  .registrationPage .registration {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+}
+@media (min-width: 600px) and (max-height: 540px) {
+  .registrationPage .identity,
+  .registrationPage .intro {
+    display: none;
+  }
+  .registrationPage {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr;
+  }
+  .registrationPage .formArea {
+    width: min(100%, 600px);
+  }
+  .registrationPage .formArea h1 {
+    margin-top: 0;
+    font-size: 26px;
+  }
+  .registrationPage form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 10px 16px;
+    margin-top: 12px;
+  }
+  .registrationPage .field + .field {
+    margin-top: 0;
+  }
+  .registrationPage .submit {
+    grid-column: 1 / -1;
+    margin-top: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro,
+  .formArea,
+  .field + .field,
+  .spinner,
+  .loadingMark::before {
+    animation: none;
+  }
+  .page *,
+  .page *::before,
+  .page *::after {
+    transition: none;
+  }
+}

@@ -1,0 +1,91 @@
+.picker {
+  padding: 18px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  margin: 16px 0;
+  min-width: 0;
+}
+.picker > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--ink);
+}
+.picker > p {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 8px 0 12px;
+}
+.picker input {
+  max-width: 100%;
+  width: 100%;
+  min-width: 0;
+  font-size: 12px;
+}
+.picker input::file-selector-button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--blue);
+  padding: 9px 10px;
+  margin-right: 8px;
+  cursor: pointer;
+}
+.selected,
+.summary ul {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+}
+.selected li,
+.summary li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.selected li > span,
+.summary li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1;
+  font-size: 13px;
+}
+.selected small,
+.summary small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.selected button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 8px;
+  color: var(--ink);
+}
+.selected svg,
+.summary svg {
+  flex-shrink: 0;
+  color: var(--blue);
+}
+.picker .error {
+  color: #9b2333;
+}
+.summary {
+  margin: 18px 0;
+}
+.summary h3 {
+  font-size: 14px;
+}

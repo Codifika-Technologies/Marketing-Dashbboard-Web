@@ -1,0 +1,30 @@
+MIME-Version: 1.0
+From: Original Sender <original@example.test>
+To: Demo <demo@example.test>
+Cc: Demo <demo@example.test>, second@example.test
+Subject: =?UTF-8?B?UHJlc2VudGFjacOzbiBkZSBwcnVlYmE=?=
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: multipart/related; boundary="related"
+
+--related
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<div><p>Hola, este es un mensaje de demostraci=C3=B3n con imagen.</p><p><img src=3D"cid:original-image" alt=3D"Imagen de prueba"></p><p>Revisemos tu siguiente proyecto.</p></div>
+--related
+Content-Type: image/png; name="ejemplo.png"
+Content-ID: <original-image>
+Content-Disposition: inline; filename="ejemplo.png"
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS8sAAAAASUVORK5CYII=
+--related--
+--outer
+Content-Type: application/pdf; name="ejemplo.pdf"
+Content-Disposition: attachment; filename="ejemplo.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyA+PgplbmRvYmoKJSVFT0Y=
+--outer--

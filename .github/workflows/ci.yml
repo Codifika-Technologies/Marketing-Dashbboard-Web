@@ -1,0 +1,52 @@
+name: Marketing dashboard checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marketing-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+          NEXT_PUBLIC_WEBSITE_URL: https://codifika.net
+      - run: npm run typecheck
+      - run: npm run security:scan
+      - name: Package Linux runtime
+        if: github.event_name != 'pull_request'
+        run: |
+          npm prune --omit=dev --ignore-scripts
+          printf '%s\n' "$GITHUB_SHA" > release-revision
+          tar --exclude='*/.env*' --exclude='*/.data' --exclude='*/.next/cache' --exclude='*/.next/dev' --exclude='*.tsbuildinfo' -czf "$RUNNER_TEMP/marketing-runtime.tar.gz" package.json package-lock.json release-revision node_modules lib apps/marketing
+          if tar -tzf "$RUNNER_TEMP/marketing-runtime.tar.gz" | grep -E '(^|/)(\.data/|\.env|advisors\.json|agents\.json|auth-secret|ACCESO_LOCAL)'; then exit 1; fi
+          cd "$RUNNER_TEMP"
+          sha256sum marketing-runtime.tar.gz > marketing-runtime.sha256
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
+        with:
+          name: marketing-linux-runtime
+          path: |
+            ${{ runner.temp }}/marketing-runtime.tar.gz
+            ${{ runner.temp }}/marketing-runtime.sha256
+          compression-level: 0
+          retention-days: 7

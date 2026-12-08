@@ -1,0 +1,37 @@
+# CODIFIKA · Marketing Dashboard
+
+Portal comercial independiente: leads, oportunidades, archivos privados, contactos y preparación de campañas de correo. Cada asesor consulta su propio espacio. El registro crea una identidad; la habilitación del asesor permanece bajo control del administrador. El acceso productivo usa enlaces de correo verificados.
+
+Este repositorio contiene código, recursos públicos autorizados y pruebas con datos ficticios. No contiene credenciales, bases de datos, listas privadas de asesores ni archivos de clientes. No incluye la web corporativa. Los módulos de `lib/` son dependencias de negocio necesarias del portal y conservan sus rutas originales.
+
+## Desarrollo y validación
+
+Requiere Node.js 24.22 o superior y npm. Instalar desde la raíz:
+
+```sh
+npm ci
+npm run dev
+```
+
+Disponible en `http://127.0.0.1:3004`. La configuración se documenta en `apps/marketing/.env.example`; crear un archivo `.env.local` propio si hace falta. No utilizar modo local en un dominio público.
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run security:scan
+npm run build
+npm run qa:registration
+```
+
+Las pruebas crean almacenamiento temporal y bloquean o simulan correo. El control visual requiere un navegador compatible con Playwright; el script actual utiliza Microsoft Edge. La ruta `/vista-previa` contiene exclusivamente ejemplos identificados como ficticios, sin conexión a datos reales.
+
+## Producción
+
+Destino autorizado: `https://marketing.codifika.net`. Se necesita un servidor Node con almacenamiento persistente, HTTPS y un proxy configurado exclusivamente para ese hostname. No es una exportación estática y no debe instalarse en un filesystem efímero sin adaptar la persistencia.
+
+La autorización para publicar no implica que el despliegue ya se haya realizado. Consultar [DEPLOYMENT.md](DEPLOYMENT.md) y verificar el entorno antes de modificar servicios existentes. Conservar la web principal y los registros de correo, incluido el MX de `marketing.codifika.net`.
+
+## Recursos
+
+Marca y visualizaciones originales de CODIFIKA. Iconos Lucide bajo ISC. Fuentes Inter y Manrope bajo sus licencias OFL incluidas en `apps/marketing/public/fonts`. Recursos proporcionados por CODIFIKA para este proyecto; la publicación del código no concede una licencia adicional sobre su marca ni sus datos.

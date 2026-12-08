@@ -1,0 +1,20 @@
+[Unit]
+Description=CODIFIKA Marketing Dashboard
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/apps/codifika-marketing/current/apps/marketing
+EnvironmentFile=%h/.config/codifika-marketing/production.env
+Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
+ExecStart=%h/.local/share/codifika-marketing/runtime/bin/node %h/apps/codifika-marketing/current/node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3004
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target
