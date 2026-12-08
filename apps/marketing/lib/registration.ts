@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
-import { createMarketingAuth, environment, getAuth } from './auth';
+import { environment, getAuth } from './auth';
 import { authDatabase } from './storage';
 import { validEmail } from './email';
+import { mailgunConfiguration } from './mailgun';
+import { recordRegistration, rememberRegistration } from './account-access';
 import { checkOrigin, failure, HttpError, json, privateHeaders } from './security';
 
 export const registrationMessage =
-  'Registro recibido. Podrás iniciar sesión cuando tu correo esté habilitado por el administrador.';
+  'Revisa tu correo. Si podemos procesar la solicitud, recibirás un enlace de un solo uso para confirmar tu correo y entrar como asesor. Caduca en cinco minutos.';
 
 export function validateRegistration(input: Record<string, unknown>) {
-  const allowed = ['name', 'email', 'password', 'confirmPassword', 'website'];
+  const allowed = ['name', 'email', 'website'];
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
   if (
@@ -17,17 +19,10 @@ export function validateRegistration(input: Record<string, unknown>) {
     name.length > 100 ||
     /[<>\u0000-\u001f\u007f]/.test(name) ||
     !validEmail(email) ||
-    typeof input.password !== 'string' ||
-    input.password.length < 12 ||
-    input.password.length > 128 ||
-    input.password !== input.confirmPassword ||
     (input.website !== undefined && typeof input.website !== 'string')
   )
-    throw new HttpError(
-      400,
-      'Revisa tu nombre, correo y contraseñas. Usa entre 12 y 128 caracteres para la contraseña y repítela sin cambios.',
-    );
-  return { name, email, password: input.password };
+    throw new HttpError(400, 'Revisa tu nombre y correo corporativo.');
+  return { name, email };
 }
 
 export function rateRegistrationAttempt(email: string) {
@@ -56,24 +51,48 @@ export function rateRegistrationAttempt(email: string) {
 }
 
 export async function handleRegistration(request: Request) {
+  let email: unknown;
+  let recordFailure = false;
   try {
     checkOrigin(request);
-    if (!environment().configured)
+    if (!environment().configured || !mailgunConfiguration().configured)
       throw new HttpError(503, 'El registro todavía no está disponible. Inténtalo más tarde.');
+    recordFailure = true;
     const input = await json(request, 4096);
+    email = input.email;
     const account = validateRegistration(input);
     rateRegistrationAttempt(account.email);
     if (!input.website) {
-      await getAuth();
-      // Server-only API: the generic Better Auth sign-up route remains inaccessible.
-      await createMarketingAuth(false, true).api.signUpEmail({ body: account });
+      const auth = await getAuth();
+      rememberRegistration(account);
+      await auth.api.signInMagicLink({
+        headers: { origin: environment().origin },
+        body: {
+          email: account.email,
+          callbackURL: '/',
+          newUserCallbackURL: '/',
+          errorCallbackURL: '/iniciar-sesion',
+        },
+      });
+      recordRegistration('link_requested', account.email);
+    } else {
+      recordRegistration('bot_blocked');
     }
-    // Equal response for existing, new, and administrator identities; no session or IDs.
+    // No identity/session before email ownership is proved; never enumerate accounts.
     return Response.json(
       { message: registrationMessage },
       { status: 202, headers: privateHeaders },
     );
   } catch (error) {
+    if (recordFailure)
+      recordRegistration(
+        error instanceof HttpError && error.status === 429
+          ? 'rate_limited'
+          : error instanceof HttpError
+            ? 'invalid_input'
+            : 'delivery_failed',
+        email,
+      );
     const response = failure(error);
     if (response.status === 429) response.headers.set('Retry-After', '900');
     return response;

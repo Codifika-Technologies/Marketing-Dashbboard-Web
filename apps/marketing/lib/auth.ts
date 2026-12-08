@@ -1,13 +1,20 @@
 import { validEmail } from './email';
 import { betterAuth } from 'better-auth';
 import { magicLink } from 'better-auth/plugins/magic-link';
-import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { createAuthMiddleware } from 'better-auth/api';
 import { getMigrations } from 'better-auth/db/migration';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { authDatabase, privateDirectory } from './storage';
 import { mailgunConfiguration, sendMailgunEmail } from './mailgun';
+import {
+  loginIdentity,
+  pendingRegistration,
+  recordAccountLogin,
+  reserveAccessEmail,
+  resolveAccount,
+} from './account-access';
 export type Advisor = {
   email: string;
   name: string;
@@ -79,7 +86,7 @@ function secret() {
   writeFileSync(file, value, { flag: 'wx', mode: 0o600 });
   return value;
 }
-export function createMarketingAuth(provisioning = false, registration = false) {
+export function createMarketingAuth(provisioning = false) {
   const env = environment();
   if (!env.configured) throw new Error('Marketing auth unavailable');
   return betterAuth({
@@ -89,10 +96,11 @@ export function createMarketingAuth(provisioning = false, registration = false) 
     database: authDatabase(),
     trustedOrigins: [env.origin],
     telemetry: { enabled: false },
+    logger: { disabled: true },
     disabledPaths: ['/sign-up/email', '/change-email', '/delete-user'],
     emailAndPassword: {
       enabled: true,
-      disableSignUp: !provisioning && !registration,
+      disableSignUp: !provisioning,
       autoSignIn: false,
       minPasswordLength: 12,
       maxPasswordLength: 128,
@@ -122,14 +130,14 @@ export function createMarketingAuth(provisioning = false, registration = false) 
         if (ctx.path !== '/sign-in/magic-link') return;
         const email =
           typeof ctx.body?.email === 'string' ? ctx.body.email.trim().toLowerCase() : '';
-        const advisor = findAdvisor(email);
-        if (!advisor) return ctx.json({ status: true });
+        const identity = loginIdentity(email, advisors());
+        if (!identity) return ctx.json({ status: true });
         return {
           context: {
             body: {
               ...ctx.body,
               email,
-              name: advisor.name,
+              name: identity.name,
               callbackURL: '/',
               newUserCallbackURL: '/',
               errorCallbackURL: '/iniciar-sesion',
@@ -143,14 +151,13 @@ export function createMarketingAuth(provisioning = false, registration = false) 
         create: {
           before: async (user) => {
             const advisor = findAdvisor(user.email);
-            // Registration creates an identity, never an advisor authorization or a session.
-            // Administrator accounts continue to use the operator-controlled activation flow.
-            if (registration && advisor?.role === 'admin')
-              throw new APIError('FORBIDDEN', { message: 'Registration unavailable' });
-            if (registration && !advisor)
-              return { data: { ...user, email: user.email.trim().toLowerCase() } };
-            if (!advisor) return false;
-            return { data: { ...user, email: advisor.email, name: advisor.name } };
+            if (advisor) return { data: { ...user, email: advisor.email, name: advisor.name } };
+            const legacy = advisors().find((entry) => entry.email === user.email.toLowerCase());
+            if (legacy) return false;
+            const pending = pendingRegistration(user.email);
+            // Only possession of the emailed, single-use token creates a public account.
+            if (!user.emailVerified || !pending) return false;
+            return { data: { ...user, email: pending.email, name: pending.name } };
           },
         },
       },
@@ -158,9 +165,23 @@ export function createMarketingAuth(provisioning = false, registration = false) 
         create: {
           before: async (session) => {
             const user = authDatabase()
-              .prepare('SELECT email FROM user WHERE id=?')
-              .get(session.userId) as { email: string } | undefined;
-            if (!user || !findAdvisor(user.email)) return false;
+              .prepare('SELECT id,email,name,emailVerified FROM user WHERE id=?')
+              .get(session.userId) as
+              | {
+                  id: string;
+                  email: string;
+                  name: string;
+                  emailVerified: number;
+                }
+              | undefined;
+            if (
+              !user ||
+              !resolveAccount({ ...user, emailVerified: Boolean(user.emailVerified) }, advisors())
+            )
+              return false;
+          },
+          after: async (session) => {
+            recordAccountLogin(session.userId);
           },
         },
       },
@@ -172,12 +193,13 @@ export function createMarketingAuth(provisioning = false, registration = false) 
         storeToken: 'hashed',
         rateLimit: { window: 60, max: 100 },
         sendMagicLink: async ({ email, url }) => {
-          const advisor = findAdvisor(email);
-          if (!advisor) throw new Error('Access unavailable');
+          const identity = loginIdentity(email, advisors());
+          if (!identity) throw new Error('Access unavailable');
+          reserveAccessEmail(email);
           await sendMailgunEmail({
-            to: advisor.email,
-            subject: 'Tu acceso seguro a Codifika Marketing',
-            text: `Accede a tu espacio comercial con este enlace de un solo uso, válido durante cinco minutos:\n\n${url}\n\nSi no solicitaste este acceso, ignora este mensaje.`,
+            to: identity.email,
+            subject: 'Confirma tu correo y entra a Codifika Marketing',
+            text: `Confirma tu correo y abre tu espacio comercial con este enlace de un solo uso, válido durante cinco minutos:\n\n${url}\n\nAl confirmar podrás entrar directamente como asesor. No compartas este enlace. Si no lo solicitaste, ignora este mensaje.`,
           });
         },
       }),
@@ -205,6 +227,6 @@ export async function getActor(headers: Headers): Promise<Actor | null> {
     await getAuth()
   ).api.getSession({ headers, query: { disableCookieCache: true } });
   if (!session || (!environment().local && !session.user.emailVerified)) return null;
-  const advisor = findAdvisor(session.user.email);
+  const advisor = resolveAccount(session.user, advisors());
   return advisor ? { ...advisor, userId: session.user.id } : null;
 }

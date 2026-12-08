@@ -7,6 +7,7 @@ import { getDatabase } from '../../../lib/server/database';
 import { listAgents, saveSalesRequest } from '../../../lib/server/sales';
 import { campaignAttachments } from './attachments';
 import type { Actor } from './auth';
+import { memberAgentId } from './account-access';
 export function businessDatabase() {
   if (!process.env.CODIFIKA_DATA_DIR) {
     if (process.env.NODE_ENV === 'production' && process.env.MARKETING_LOCAL_MODE !== 'true')
@@ -94,6 +95,43 @@ export function createLead(actor: Actor, input: Record<string, unknown>) {
   const agentId = actor.agentId;
   if (input.agentId !== undefined && input.agentId !== actor.agentId)
     throw new Error('Los contactos se asignan exclusivamente a tu perfil.');
+  if (agentId === memberAgentId(actor.userId)) {
+    const db = businessDatabase();
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    // Self-registered advisors own private CRM records; they do not join the public routing roster.
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(
+        'INSERT INTO sales_agents(id,name,enabled) VALUES(?,?,0) ON CONFLICT(id) DO UPDATE SET name=excluded.name',
+      ).run(agentId, actor.name);
+      db.prepare(
+        `INSERT INTO sales_requests(id,submission_id,fingerprint,user_id,kind,name,email,company,solution,message,agent_id,status,created_at,consent_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      ).run(
+        id,
+        randomUUID(),
+        createHash('sha256').update(id).digest('hex'),
+        null,
+        'information',
+        name,
+        email,
+        String(input.company || '').slice(0, 120),
+        '',
+        message,
+        agentId,
+        'new',
+        now,
+        now,
+      );
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+    audit(actor, 'lead.created', id);
+    return { id, status: 'new', agentName: actor.name, bookingUrl: null };
+  }
   if (!agents.some((a) => a.id === agentId)) throw new Error('Selecciona un agente habilitado.');
   const receipt = saveSalesRequest(
     {

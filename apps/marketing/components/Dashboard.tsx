@@ -2,6 +2,7 @@
 import { useState, useEffect, type ReactNode } from 'react';
 import MetricValue from './MetricValue';
 import CampaignStudio from './CampaignStudio';
+import AccountDirectory from './AccountDirectory';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
@@ -30,7 +31,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import type { DashboardData, Lead } from '@/lib/business';
 
-type View = 'overview' | 'leads' | 'sales' | 'files' | 'campaigns' | 'settings';
+type View = 'overview' | 'leads' | 'sales' | 'files' | 'campaigns' | 'settings' | 'accounts';
 type ActorView = { name: string; email: string; role: 'admin' | 'advisor'; userId: string };
 const navigation: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'overview', label: 'Resumen', icon: LayoutDashboard },
@@ -109,6 +110,10 @@ export default function Dashboard({
   demoCampaignCount?: number;
 }) {
   const router = useRouter();
+  const availableNavigation =
+    actor.role === 'admin' && !demo
+      ? [...navigation, { id: 'accounts' as const, label: 'Usuarios', icon: Users }]
+      : navigation;
   const [data, setData] = useState(initial),
     [view, setView] = useState<View>(initialView),
     [mobile, setMobile] = useState(false),
@@ -302,7 +307,7 @@ export default function Dashboard({
       router.refresh();
     });
   }
-  const title = navigation.find((item) => item.id === view)?.label || 'Resumen';
+  const title = availableNavigation.find((item) => item.id === view)?.label || 'Resumen';
   return (
     <div className="workspace">
       <a className="skip-link" href="#workspace-content">
@@ -339,7 +344,7 @@ export default function Dashboard({
         </a>
         <div className="workspace-label">ESPACIO COMERCIAL</div>
         <nav>
-          {navigation.map((item) => (
+          {availableNavigation.map((item) => (
             <button
               key={item.id}
               aria-current={view === item.id ? 'page' : undefined}
@@ -419,6 +424,7 @@ export default function Dashboard({
                         files: 'Documentos privados y contactos listos para revisar.',
                         campaigns: 'Prepara mensajes relevantes para tus contactos autorizados.',
                         settings: 'El estado de tu espacio y sus conexiones.',
+                        accounts: 'Registro, verificación y actividad de acceso del equipo.',
                       } as Record<string, string>
                     )[view]}
               </p>
@@ -463,6 +469,7 @@ export default function Dashboard({
             {message}
           </div>
           <div className="view-content" key={view}>
+            {view === 'accounts' && actor.role === 'admin' && !demo && <AccountDirectory />}
             {(view === 'overview' || view === 'sales') && (
               <>
                 <div className="metric-grid">

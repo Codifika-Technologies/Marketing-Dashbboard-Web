@@ -12,10 +12,12 @@ export default function Login({
   local,
   mailReady,
   registration = false,
+  linkError = false,
 }: {
   local: boolean;
   mailReady: boolean;
   registration?: boolean;
+  linkError?: boolean;
 }) {
   const router = useRouter();
   const submitting = useRef(false);
@@ -23,7 +25,11 @@ export default function Login({
   const [passwordMode, setPasswordMode] = useState(local && !mailReady),
     [showPassword, setShowPassword] = useState(false),
     [sending, setSending] = useState(false),
-    [message, setMessage] = useState('');
+    [message, setMessage] = useState(
+      linkError
+        ? 'El enlace caducó, ya se utilizó o no es válido. Solicita otro enlace para entrar.'
+        : '',
+    );
   const busy = sending || navigating;
   const accessAvailable = local || mailReady;
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -111,7 +117,7 @@ export default function Login({
           </h1>
           <p className={styles.description} id="commercial-login-description">
             {registration
-              ? 'Crea tu cuenta. El administrador habilita el acceso al espacio comercial.'
+              ? 'Confirma tu correo y entra directamente a tu espacio como asesor.'
               : !accessAvailable
                 ? 'Solicita tu acceso al administrador de Codifika para entrar a este espacio.'
                 : passwordMode
@@ -119,7 +125,7 @@ export default function Login({
                   : 'Accede con un enlace seguro enviado a tu correo corporativo autorizado.'}
           </p>
           {registration ? (
-            <RegistrationForm available={accessAvailable} />
+            <RegistrationForm available={mailReady} />
           ) : (
             <>
               {accessAvailable ? (

@@ -1,6 +1,6 @@
 # CODIFIKA · Marketing Dashboard
 
-Portal comercial independiente: leads, oportunidades, archivos privados, contactos y preparación de campañas de correo. Cada asesor consulta su propio espacio. El registro crea una identidad; la habilitación del asesor permanece bajo control del administrador. El acceso productivo usa enlaces de correo verificados.
+Portal comercial independiente: leads, oportunidades, archivos privados, contactos y preparación de campañas de correo. Cada asesor consulta su propio espacio. El registro envía un enlace de confirmación: al verificar el correo, el usuario entra directamente como asesor. Los administradores conservan un directorio privado de usuarios, sesiones e intentos. Detalle en [ACCOUNT_ACCESS.md](ACCOUNT_ACCESS.md).
 
 Este repositorio contiene código, recursos públicos autorizados y pruebas con datos ficticios. No contiene credenciales, bases de datos, listas privadas de asesores ni archivos de clientes. No incluye la web corporativa. Los módulos de `lib/` son dependencias de negocio necesarias del portal y conservan sus rutas originales.
 
@@ -24,7 +24,7 @@ npm run build
 npm run qa:registration
 ```
 
-Las pruebas crean almacenamiento temporal y bloquean o simulan correo. El control visual requiere un navegador compatible con Playwright; el script actual utiliza Microsoft Edge. La ruta `/vista-previa` contiene exclusivamente ejemplos identificados como ficticios, sin conexión a datos reales.
+Las pruebas crean almacenamiento temporal y bloquean o simulan correo. El control visual requiere Chromium de Playwright; se puede indicar otro ejecutable instalado con `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. La ruta `/vista-previa` contiene exclusivamente ejemplos identificados como ficticios, sin conexión a datos reales.
 
 ## Producción
 
