@@ -1,6 +1,6 @@
 # CODIFIKA · Marketing Dashboard
 
-Portal comercial independiente: leads, oportunidades, archivos privados, contactos y preparación de campañas de correo. Cada asesor consulta su propio espacio. El registro envía un enlace de confirmación: al verificar el correo, el usuario entra directamente como asesor. Los administradores conservan un directorio privado de usuarios, sesiones e intentos. Detalle en [ACCOUNT_ACCESS.md](ACCOUNT_ACCESS.md).
+Portal comercial independiente: leads, oportunidades, archivos privados, contactos y preparación de campañas de correo. Cada asesor consulta su propio espacio. El registro solicita nombre, correo y contraseña; el administrador aprueba el acceso desde Usuarios. El inicio de sesión usa correo y contraseña, sin depender del correo. Los administradores conservan un directorio privado de usuarios, sesiones e intentos. Detalle en [ACCOUNT_ACCESS.md](ACCOUNT_ACCESS.md).
 
 Este repositorio contiene código, recursos públicos autorizados y pruebas con datos ficticios. No contiene credenciales, bases de datos, listas privadas de asesores ni archivos de clientes. No incluye la web corporativa. Los módulos de `lib/` son dependencias de negocio necesarias del portal y conservan sus rutas originales.
 

@@ -146,52 +146,12 @@ test('login limits work without trusted IP headers and reject mailbox separator 
   assert.throws(() => importContacts(one, { emails: ['name,other@example.com'] }));
   assert.throws(() => importContacts(one, { emails: ['.leading@example.com'] }));
 });
-test('allowlisted one-use magic links verify email without real delivery', async () => {
-  const originalFetch = globalThis.fetch;
-  let delivered = '';
-  let calls = 0;
-  process.env.MAILGUN_API_KEY = randomBytes(24).toString('hex');
-  process.env.MAILGUN_DOMAIN = 'mg.example.com';
-  process.env.MAILGUN_FROM = 'noreply@mg.example.com';
-  globalThis.fetch = async (_url, options) => {
-    calls++;
-    delivered = options.body.get('text');
-    return Response.json({ id: '<fixture-login>' });
-  };
-  try {
-    const auth = await getAuth();
-    await auth.api.signInMagicLink({
-      headers: new Headers(),
-      body: { email: 'outsider@example.com' },
-    });
-    assert.equal(calls, 0);
-    await auth.api.signInMagicLink({ headers: new Headers(), body: { email: admin.email } });
-    assert.equal(calls, 1);
-    const link = new URL(delivered.match(/https?:\/\/\S+/)[0]);
-    const token = link.searchParams.get('token');
-    assert.ok(token);
-    const result = await auth.api.magicLinkVerify({
-      headers: new Headers(),
-      query: { token },
-      asResponse: true,
-    });
-    assert.equal(result.status, 200);
-    assert.equal(
-      authDatabase().prepare('SELECT emailVerified FROM user WHERE email=?').get(admin.email)
-        .emailVerified,
-      1,
-    );
-    const second = await auth.api.magicLinkVerify({
-      headers: new Headers(),
-      query: { token },
-      asResponse: true,
-    });
-    assert.notEqual(second.status, 200);
-    assert.ok(!second.headers.get('set-cookie')?.includes('session_token'));
-  } finally {
-    globalThis.fetch = originalFetch;
-    delete process.env.MAILGUN_API_KEY;
-  }
+test('staff password login does not require an email provider', async () => {
+  const response = await (
+    await getAuth()
+  ).api.signInEmail({ body: { email: admin.email, password }, asResponse: true });
+  assert.equal(response.status, 200);
+  assert(response.headers.get('set-cookie'));
 });
 test('staff authentication is separate, allowlisted and revocable', async () => {
   await assert.rejects(() =>

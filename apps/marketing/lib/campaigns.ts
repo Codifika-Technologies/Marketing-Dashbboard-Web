@@ -1,7 +1,8 @@
 import { validEmail } from './email';
 import { randomUUID, randomBytes, createHmac, timingSafeEqual } from 'node:crypto';
 import { businessDatabase, owned, audit, fingerprint } from './business';
-import { environment, findAdvisor } from './auth';
+import { environment, advisors } from './auth';
+import { resolveAccount, type AccessUser } from './account-access';
 import { authDatabase } from './storage';
 import type { Actor } from './auth';
 import { HttpError } from './security';
@@ -359,9 +360,9 @@ export async function processCampaignBatch(maximum = 10) {
         | undefined;
       if (!item) break;
       const user = authDatabase()
-        .prepare('SELECT email FROM user WHERE id=?')
-        .get(item.owner_id) as { email: string } | undefined;
-      if (!user || !findAdvisor(user.email)) {
+        .prepare('SELECT id,email,name,emailVerified FROM user WHERE id=?')
+        .get(item.owner_id) as AccessUser | undefined;
+      if (!user || !resolveAccount(user, advisors())) {
         db.prepare(`UPDATE marketing_campaigns SET status='paused' WHERE id=?`).run(
           item.campaignId,
         );

@@ -4,7 +4,12 @@ import { validEmail } from './email';
 import type { Advisor } from './auth';
 
 export type RegistrationOutcome =
-  'link_requested' | 'invalid_input' | 'rate_limited' | 'delivery_failed' | 'bot_blocked';
+  | 'registration_received'
+  | 'link_requested'
+  | 'invalid_input'
+  | 'rate_limited'
+  | 'delivery_failed'
+  | 'bot_blocked';
 
 export function accessDatabase() {
   const db = authDatabase();
@@ -18,6 +23,13 @@ export function accessDatabase() {
     CREATE INDEX IF NOT EXISTS marketing_registration_events_date ON marketing_registration_events(created_at);
     CREATE TABLE IF NOT EXISTS marketing_account_activity(
       user_id TEXT PRIMARY KEY,last_login_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS marketing_account_approvals(
+      user_id TEXT PRIMARY KEY,status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','suspended')),
+      reviewed_by TEXT,updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS marketing_account_reviews(
+      id TEXT PRIMARY KEY,user_id TEXT NOT NULL,status TEXT NOT NULL,reviewed_by TEXT NOT NULL,created_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS marketing_access_mail_limits(
       key TEXT PRIMARY KEY,count INTEGER NOT NULL,expires_at INTEGER NOT NULL
@@ -62,25 +74,28 @@ export function recordRegistration(outcome: RegistrationOutcome, email?: unknown
   );
 }
 
-export function reserveAccessEmail(email: string) {
-  const db = accessDatabase();
-  const now = Date.now();
-  db.prepare('DELETE FROM marketing_access_mail_limits WHERE expires_at<?').run(now);
-  for (const [key, maximum] of [
-    ['global', 100],
-    [createHash('sha256').update(email).digest('hex'), 5],
-  ] as const) {
-    const row = db
-      .prepare(
-        `INSERT INTO marketing_access_mail_limits VALUES(?,1,?)
-      ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count`,
-      )
-      .get(key, now + 15 * 60 * 1000) as { count: number };
-    if (row.count > maximum) throw new Error('Access email limit reached');
-  }
+export type AccessUser = { id: string; name: string; email: string; emailVerified: boolean };
+export type AccessStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
+
+export function accountStatus(
+  user: Pick<AccessUser, 'id' | 'email'>,
+  roster: readonly Advisor[],
+): AccessStatus {
+  const legacy = roster.find((entry) => entry.email === user.email.toLowerCase());
+  if (legacy && !legacy.enabled) return 'suspended';
+  const decision = accessDatabase()
+    .prepare('SELECT status FROM marketing_account_approvals WHERE user_id=?')
+    .get(user.id) as { status: AccessStatus } | undefined;
+  return decision?.status || (legacy?.enabled ? 'approved' : 'pending');
 }
 
-export type AccessUser = { id: string; name: string; email: string; emailVerified: boolean };
+export function markPending(userId: string) {
+  accessDatabase()
+    .prepare(
+      "INSERT INTO marketing_account_approvals VALUES(?,'pending',NULL,?) ON CONFLICT(user_id) DO NOTHING",
+    )
+    .run(userId, Date.now());
+}
 
 export function memberAgentId(userId: string) {
   return `member-${createHash('sha256').update(userId).digest('hex').slice(0, 32)}`;
@@ -88,9 +103,8 @@ export function memberAgentId(userId: string) {
 
 export function resolveAccount(user: AccessUser, roster: readonly Advisor[]): Advisor | null {
   const existing = roster.find((advisor) => advisor.email === user.email.toLowerCase());
-  // A disabled legacy entry must never regain access through public registration.
-  if (existing) return existing.enabled ? existing : null;
-  if (!user.emailVerified) return null;
+  if (accountStatus(user, roster) !== 'approved') return null;
+  if (existing) return existing;
   return {
     email: user.email.toLowerCase(),
     name: user.name,
@@ -98,15 +112,6 @@ export function resolveAccount(user: AccessUser, roster: readonly Advisor[]): Ad
     role: 'advisor',
     enabled: true,
   };
-}
-
-export function loginIdentity(email: string, roster: readonly Advisor[]) {
-  const legacy = roster.find((advisor) => advisor.email === email);
-  if (legacy) return legacy.enabled ? { email, name: legacy.name } : null;
-  const pending = pendingRegistration(email);
-  if (pending) return pending;
-  const user = authDatabase().prepare('SELECT email,name FROM user WHERE email=?').get(email);
-  return (user as { email: string; name: string } | undefined) || null;
 }
 
 export function recordAccountLogin(userId: string) {

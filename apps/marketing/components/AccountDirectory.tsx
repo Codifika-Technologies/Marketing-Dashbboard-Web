@@ -14,6 +14,7 @@ const date = (value: string | null) =>
       }).format(new Date(value))
     : 'Sin acceso registrado';
 const outcomes = {
+  registration_received: 'Solicitud recibida',
   link_requested: 'Enlace solicitado',
   invalid_input: 'Datos no válidos',
   rate_limited: 'Límite de intentos',
@@ -28,6 +29,29 @@ export default function AccountDirectory() {
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
+  const [reviewing, setReviewing] = useState('');
+  const [feedback, setFeedback] = useState('');
+  async function review(userId: string, action: 'approve' | 'reject' | 'suspend') {
+    if (reviewing) return;
+    setReviewing(userId);
+    setError('');
+    setFeedback('');
+    try {
+      const response = await fetch('/api/usuarios', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, action }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'No pudimos actualizar el acceso.');
+      setFeedback(result.message);
+      setRevision((value) => value + 1);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No pudimos actualizar el acceso.');
+    } finally {
+      setReviewing('');
+    }
+  }
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(
@@ -66,7 +90,7 @@ export default function AccountDirectory() {
       <div className={styles.summary}>
         {[
           { label: 'Registros recibidos', value: data?.stats.registered, icon: Users },
-          { label: 'Correos confirmados', value: data?.stats.verified, icon: MailCheck },
+          { label: 'Pendientes de aprobación', value: data?.stats.pending, icon: MailCheck },
           { label: 'Con sesión vigente', value: data?.stats.sessions, icon: ShieldCheck },
           { label: 'Intentos en 24 horas', value: data?.stats.attemptsToday, icon: Activity },
         ].map(({ label, value, icon: Icon }) => (
@@ -81,7 +105,7 @@ export default function AccountDirectory() {
         <div className={styles.toolbar}>
           <div>
             <h2>Usuarios y acceso</h2>
-            <p>Confirmar el correo habilita automáticamente el espacio de asesor.</p>
+            <p>Aprueba nuevas cuentas o suspende el acceso de los asesores.</p>
           </div>
           <button
             type="button"
@@ -108,8 +132,8 @@ export default function AccountDirectory() {
           />
         </label>
         <p className={styles.explanation}>
-          Una sesión vigente no indica que la persona esté en línea. La verificación acredita el
-          control del correo, no la identidad laboral.
+          Una sesión vigente no indica que la persona esté en línea. La aprobación es manual y no
+          verifica el control del correo. Comprueba que cada solicitud corresponda a tu equipo.
         </p>
         {error && (
           <p className={styles.error} role="alert">
@@ -117,7 +141,8 @@ export default function AccountDirectory() {
           </p>
         )}
         <p role="status" className={styles.status}>
-          {busy ? 'Cargando usuarios…' : data ? `${data.total} registros encontrados.` : ''}
+          {feedback ||
+            (busy ? 'Cargando usuarios…' : data ? `${data.total} registros encontrados.` : '')}
         </p>
         <div
           className={styles.tableWrap}
@@ -133,6 +158,7 @@ export default function AccountDirectory() {
                 <th scope="col">Correo</th>
                 <th scope="col">Acceso</th>
                 <th scope="col">Último inicio de sesión</th>
+                <th scope="col">Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -146,15 +172,21 @@ export default function AccountDirectory() {
                   <td>{date(account.registeredAt)}</td>
                   <td>
                     <span className={account.emailVerified ? styles.confirmed : styles.pending}>
-                      {account.emailVerified ? 'Confirmado' : 'Por confirmar'}
+                      {account.emailVerified ? 'Confirmado' : 'Sin verificación'}
                     </span>
                   </td>
                   <td>
-                    {account.enabled
-                      ? 'Habilitado'
-                      : account.emailVerified
-                        ? 'Deshabilitado'
-                        : 'Pendiente de correo'}
+                    {
+                      {
+                        pending: 'Pendiente de aprobación',
+                        approved: 'Aprobado',
+                        rejected: 'Rechazado',
+                        suspended: 'Suspendido',
+                      }[account.accessStatus]
+                    }
+                    {!account.hasPassword && (
+                      <small>Sin contraseña. Requiere configuración privada.</small>
+                    )}
                     {account.activeSessions > 0 && (
                       <span>
                         {account.activeSessions} sesión{account.activeSessions === 1 ? '' : 'es'}{' '}
@@ -163,6 +195,46 @@ export default function AccountDirectory() {
                     )}
                   </td>
                   <td>{date(account.lastLoginAt)}</td>
+                  <td>
+                    <div className={styles.actions}>
+                      {account.canReview ? (
+                        <>
+                          {account.accessStatus !== 'approved' && (
+                            <button
+                              className="button secondary"
+                              disabled={Boolean(reviewing) || busy}
+                              onClick={() => review(account.id, 'approve')}
+                              aria-label={`Aprobar acceso de ${account.name}`}
+                            >
+                              Aprobar
+                            </button>
+                          )}
+                          {account.accessStatus === 'pending' && (
+                            <button
+                              className="button secondary"
+                              disabled={Boolean(reviewing) || busy}
+                              onClick={() => review(account.id, 'reject')}
+                              aria-label={`Rechazar acceso de ${account.name}`}
+                            >
+                              Rechazar
+                            </button>
+                          )}
+                          {account.accessStatus === 'approved' && (
+                            <button
+                              className="button secondary"
+                              disabled={Boolean(reviewing) || busy}
+                              onClick={() => review(account.id, 'suspend')}
+                              aria-label={`Suspender acceso de ${account.name}`}
+                            >
+                              Suspender
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <small>Gestión privada</small>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>

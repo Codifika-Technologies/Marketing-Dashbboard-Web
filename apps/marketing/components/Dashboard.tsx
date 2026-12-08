@@ -424,7 +424,7 @@ export default function Dashboard({
                         files: 'Documentos privados y contactos listos para revisar.',
                         campaigns: 'Prepara mensajes relevantes para tus contactos autorizados.',
                         settings: 'El estado de tu espacio y sus conexiones.',
-                        accounts: 'Registro, verificación y actividad de acceso del equipo.',
+                        accounts: 'Registro, aprobación y actividad de acceso del equipo.',
                       } as Record<string, string>
                     )[view]}
               </p>

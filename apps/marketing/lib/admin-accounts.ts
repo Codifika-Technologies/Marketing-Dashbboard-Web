@@ -1,6 +1,20 @@
 import { advisors, type Actor } from './auth';
-import { accessDatabase, type RegistrationOutcome } from './account-access';
-import { actorFor, failure, HttpError, privateHeaders } from './security';
+import { randomUUID } from 'node:crypto';
+import {
+  accessDatabase,
+  accountStatus,
+  type AccessStatus,
+  type RegistrationOutcome,
+} from './account-access';
+import {
+  actorFor,
+  checkOrigin,
+  failure,
+  HttpError,
+  json,
+  privateHeaders,
+  rateLimit,
+} from './security';
 
 export type AccountRow = {
   id: string;
@@ -12,9 +26,12 @@ export type AccountRow = {
   activeSessions: number;
   role: 'admin' | 'advisor';
   enabled: boolean;
+  accessStatus: AccessStatus;
+  hasPassword: boolean;
+  canReview: boolean;
 };
 export type AccountsSnapshot = {
-  stats: { registered: number; verified: number; sessions: number; attemptsToday: number };
+  stats: { registered: number; pending: number; sessions: number; attemptsToday: number };
   total: number;
   page: number;
   pages: number;
@@ -36,10 +53,11 @@ export function readAccounts(actor: Actor, search = '', page = 1): AccountsSnaps
   const records = `WITH records AS (
     SELECT u.id,u.name,u.email,u.emailVerified AS verified,${milliseconds('u.createdAt')} AS registeredAt,
       a.last_login_at AS lastLoginAt,
-      (SELECT COUNT(*) FROM session s WHERE s.userId=u.id AND ${milliseconds('s.expiresAt')}>?) AS activeSessions
+      (SELECT COUNT(*) FROM session s WHERE s.userId=u.id AND ${milliseconds('s.expiresAt')}>?) AS activeSessions,
+      EXISTS(SELECT 1 FROM account c WHERE c.userId=u.id AND c.providerId='credential' AND length(c.password)>0) AS hasPassword
     FROM user u LEFT JOIN marketing_account_activity a ON a.user_id=u.id
     UNION ALL
-    SELECT 'pending:'||p.email,p.name,p.email,0,p.created_at,NULL,0
+    SELECT 'pending:'||p.email,p.name,p.email,0,p.created_at,NULL,0,0
     FROM marketing_registrations p WHERE NOT EXISTS(SELECT 1 FROM user u WHERE u.email=p.email)
   )`;
   const pattern = `%${search.trim().replace(/[\\%_]/g, '\\$&')}%`;
@@ -62,13 +80,21 @@ export function readAccounts(actor: Actor, search = '', page = 1): AccountsSnaps
     registeredAt: number;
     lastLoginAt: number | null;
     activeSessions: number;
+    hasPassword: number;
   }[];
   const count = (sql: string, ...args: (number | string)[]) =>
     (db.prepare(sql).get(...args) as { count: number }).count;
   return {
     stats: {
       registered: count(records + ' SELECT COUNT(*) AS count FROM records', now),
-      verified: count('SELECT COUNT(*) AS count FROM user WHERE emailVerified=1'),
+      pending: count(
+        `SELECT COUNT(*) AS count FROM user u
+        LEFT JOIN marketing_account_approvals p ON p.user_id=u.id
+        WHERE NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE json_extract(j.value,'$.email')=u.email AND json_extract(j.value,'$.enabled')=0)
+        AND (p.status='pending' OR (p.status IS NULL AND NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE json_extract(j.value,'$.email')=u.email AND json_extract(j.value,'$.enabled')=1)))`,
+        JSON.stringify(roster),
+        JSON.stringify(roster),
+      ),
       sessions: count(
         `SELECT COUNT(DISTINCT userId) AS count FROM session WHERE ${milliseconds('expiresAt')}>?`,
         now,
@@ -83,6 +109,7 @@ export function readAccounts(actor: Actor, search = '', page = 1): AccountsSnaps
     pages: Math.max(1, Math.ceil(total / 50)),
     accounts: rows.map((row) => {
       const configured = roster.find((entry) => entry.email === row.email);
+      const status = accountStatus(row, roster);
       return {
         id: row.id,
         name: row.name,
@@ -92,7 +119,14 @@ export function readAccounts(actor: Actor, search = '', page = 1): AccountsSnaps
         lastLoginAt: row.lastLoginAt ? new Date(row.lastLoginAt).toISOString() : null,
         activeSessions: row.activeSessions,
         role: configured?.role || 'advisor',
-        enabled: configured ? configured.enabled : Boolean(row.verified),
+        enabled: status === 'approved',
+        accessStatus: status,
+        hasPassword: Boolean(row.hasPassword),
+        canReview:
+          row.id !== actor.userId &&
+          configured?.role !== 'admin' &&
+          configured?.enabled !== false &&
+          Boolean(row.hasPassword),
       };
     }),
     attempts: (
@@ -122,6 +156,76 @@ export async function handleAccounts(request: Request) {
       ),
       { headers: privateHeaders },
     );
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export function reviewAccount(actor: Actor, input: Record<string, unknown>) {
+  if (actor.role !== 'admin')
+    throw new HttpError(403, 'Solo el administrador puede gestionar el acceso.');
+  if (
+    Object.keys(input).some((key) => !['userId', 'action'].includes(key)) ||
+    typeof input.userId !== 'string' ||
+    input.userId.length > 128 ||
+    !['approve', 'reject', 'suspend'].includes(String(input.action))
+  )
+    throw new HttpError(400, 'Revisa la solicitud de acceso.');
+  const db = accessDatabase();
+  const user = db.prepare('SELECT id,email FROM user WHERE id=?').get(input.userId) as
+    { id: string; email: string } | undefined;
+  if (!user) throw new HttpError(404, 'Usuario no encontrado.');
+  const legacy = advisors().find((entry) => entry.email === user.email);
+  if (user.id === actor.userId || legacy?.role === 'admin' || legacy?.enabled === false)
+    throw new HttpError(403, 'Esta cuenta se administra desde la configuración privada.');
+  if (
+    !db
+      .prepare(
+        "SELECT id FROM account WHERE userId=? AND providerId='credential' AND length(password)>0",
+      )
+      .get(user.id)
+  )
+    throw new HttpError(409, 'La cuenta necesita una contraseña antes de habilitar el acceso.');
+  const status: AccessStatus =
+    input.action === 'approve' ? 'approved' : input.action === 'reject' ? 'rejected' : 'suspended';
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare(
+      'INSERT INTO marketing_account_approvals VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET status=excluded.status,reviewed_by=excluded.reviewed_by,updated_at=excluded.updated_at',
+    ).run(user.id, status, actor.userId, Date.now());
+    db.prepare('INSERT INTO marketing_account_reviews VALUES(?,?,?,?,?)').run(
+      randomUUID(),
+      user.id,
+      status,
+      actor.userId,
+      Date.now(),
+    );
+    if (status !== 'approved') db.prepare('DELETE FROM session WHERE userId=?').run(user.id);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return {
+    message:
+      status === 'approved'
+        ? 'Acceso aprobado.'
+        : status === 'rejected'
+          ? 'Solicitud rechazada.'
+          : 'Acceso suspendido.',
+  };
+}
+
+export async function handleAccountReview(request: Request) {
+  try {
+    checkOrigin(request);
+    const actor = await actorFor(request);
+    if (actor.role !== 'admin')
+      throw new HttpError(403, 'Solo el administrador puede gestionar el acceso.');
+    rateLimit(actor);
+    return Response.json(reviewAccount(actor, await json(request, 1024)), {
+      headers: privateHeaders,
+    });
   } catch (error) {
     return failure(error);
   }

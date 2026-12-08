@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowRight, MailCheck } from 'lucide-react';
+import { ArrowRight, ShieldCheck, Eye, EyeOff } from 'lucide-react';
 import styles from './Login.module.css';
 
 export default function RegistrationForm({ available }: { available: boolean }) {
   const submitting = useRef(false);
   const feedback = useRef<HTMLDivElement>(null);
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [complete, setComplete] = useState(false);
@@ -78,14 +79,53 @@ export default function RegistrationForm({ available }: { available: boolean }) 
               readOnly={busy}
             />
           </div>
-          <p className={styles.passwordHelp}>
-            Te enviaremos un enlace para confirmar tu correo y entrar. No necesitas crear una
-            contraseña.
-          </p>
-          <p className={styles.passwordHelp}>
-            Usamos tu nombre y correo para gestionar el acceso. Los intentos de registro se
-            conservan hasta 30 días por seguridad.
-          </p>
+          <div className={styles.field}>
+            <label htmlFor="registration-password">Contraseña</label>
+            <div className={styles.passwordField}>
+              <input
+                id="registration-password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={12}
+                maxLength={128}
+                autoComplete="new-password"
+                aria-describedby="password-help"
+                readOnly={busy}
+              />
+              <button
+                type="button"
+                className={styles.revealPassword}
+                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                aria-pressed={showPassword}
+                aria-controls="registration-password registration-confirm"
+                disabled={busy}
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? (
+                  <EyeOff size={18} aria-hidden="true" />
+                ) : (
+                  <Eye size={18} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+            <p className={styles.passwordHelp} id="password-help">
+              Entre 12 y 128 caracteres.
+            </p>
+          </div>
+          <div className={styles.field}>
+            <label htmlFor="registration-confirm">Confirmar contraseña</label>
+            <input
+              id="registration-confirm"
+              name="confirmPassword"
+              type={showPassword ? 'text' : 'password'}
+              required
+              minLength={12}
+              maxLength={128}
+              autoComplete="new-password"
+              readOnly={busy}
+            />
+          </div>
           <div className={styles.honeypot} aria-hidden="true">
             <label htmlFor="registration-website">Sitio web</label>
             <input
@@ -98,12 +138,12 @@ export default function RegistrationForm({ available }: { available: boolean }) 
           </div>
           <button type="submit" className={styles.submit} disabled={busy || !available}>
             {busy && <span className={styles.spinner} aria-hidden="true" />}
-            {busy ? 'Enviando enlace…' : 'Crear cuenta y recibir enlace'}
+            {busy ? 'Creando cuenta…' : 'Crear cuenta'}
             {!busy && <ArrowRight size={18} aria-hidden="true" />}
           </button>
           {!available && (
             <p className={styles.passwordHelp}>
-              El envío del correo de confirmación está pendiente de configuración.
+              El registro todavía no está disponible. Contacta al administrador.
             </p>
           )}
         </form>
@@ -114,11 +154,11 @@ export default function RegistrationForm({ available }: { available: boolean }) 
         tabIndex={-1}
         className={complete ? styles.registrationSuccess : styles.status}
       >
-        {complete && <MailCheck size={24} aria-hidden="true" />}
+        {complete && <ShieldCheck size={24} aria-hidden="true" />}
         {message}
       </div>
       <div className={styles.registration}>
-        <span>{complete ? '¿Necesitas otro enlace?' : '¿Ya tienes una cuenta?'}</span>
+        <span>{complete ? '¿Tu acceso ya fue aprobado?' : '¿Ya tienes una cuenta?'}</span>
         <Link href="/iniciar-sesion" className={styles.registerButton}>
           Iniciar sesión <ArrowRight size={16} aria-hidden="true" />
         </Link>

@@ -160,3 +160,13 @@
     flex-wrap: wrap;
   }
 }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 180px;
+}
+.actions button {
+  min-height: 44px;
+}

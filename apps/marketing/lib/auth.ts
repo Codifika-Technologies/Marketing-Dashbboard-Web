@@ -1,18 +1,15 @@
 import { validEmail } from './email';
 import { betterAuth } from 'better-auth';
-import { magicLink } from 'better-auth/plugins/magic-link';
-import { createAuthMiddleware } from 'better-auth/api';
+import { APIError } from 'better-auth/api';
 import { getMigrations } from 'better-auth/db/migration';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { authDatabase, privateDirectory } from './storage';
-import { mailgunConfiguration, sendMailgunEmail } from './mailgun';
 import {
-  loginIdentity,
   pendingRegistration,
   recordAccountLogin,
-  reserveAccessEmail,
+  markPending,
   resolveAccount,
 } from './account-access';
 export type Advisor = {
@@ -38,8 +35,7 @@ export function environment() {
         !loopback &&
         Boolean(
           process.env.MARKETING_AUTH_SECRET && process.env.MARKETING_AUTH_SECRET.length >= 32,
-        ) &&
-        mailgunConfiguration().configured),
+        )),
   };
 }
 export function advisors(): Advisor[] {
@@ -86,7 +82,7 @@ function secret() {
   writeFileSync(file, value, { flag: 'wx', mode: 0o600 });
   return value;
 }
-export function createMarketingAuth(provisioning = false) {
+export function createMarketingAuth(provisioning = false, registration = false) {
   const env = environment();
   if (!env.configured) throw new Error('Marketing auth unavailable');
   return betterAuth({
@@ -100,11 +96,11 @@ export function createMarketingAuth(provisioning = false) {
     disabledPaths: ['/sign-up/email', '/change-email', '/delete-user'],
     emailAndPassword: {
       enabled: true,
-      disableSignUp: !provisioning,
+      disableSignUp: !provisioning && !registration,
       autoSignIn: false,
       minPasswordLength: 12,
       maxPasswordLength: 128,
-      requireEmailVerification: !env.local,
+      requireEmailVerification: false,
     },
     advanced: {
       cookiePrefix: 'codifika-marketing',
@@ -122,42 +118,22 @@ export function createMarketingAuth(provisioning = false) {
       // Keep the library's shared-IP fallback from limiting the whole team to five logins.
       customRules: {
         '/sign-in/email': { window: 60, max: 100 },
-        '/sign-in/magic-link': { window: 60, max: 100 },
       },
-    },
-    hooks: {
-      before: createAuthMiddleware(async (ctx) => {
-        if (ctx.path !== '/sign-in/magic-link') return;
-        const email =
-          typeof ctx.body?.email === 'string' ? ctx.body.email.trim().toLowerCase() : '';
-        const identity = loginIdentity(email, advisors());
-        if (!identity) return ctx.json({ status: true });
-        return {
-          context: {
-            body: {
-              ...ctx.body,
-              email,
-              name: identity.name,
-              callbackURL: '/',
-              newUserCallbackURL: '/',
-              errorCallbackURL: '/iniciar-sesion',
-            },
-          },
-        };
-      }),
     },
     databaseHooks: {
       user: {
         create: {
           before: async (user) => {
-            const advisor = findAdvisor(user.email);
-            if (advisor) return { data: { ...user, email: advisor.email, name: advisor.name } };
             const legacy = advisors().find((entry) => entry.email === user.email.toLowerCase());
-            if (legacy) return false;
+            if (provisioning && legacy?.enabled)
+              return { data: { ...user, email: legacy.email, name: legacy.name } };
             const pending = pendingRegistration(user.email);
-            // Only possession of the emailed, single-use token creates a public account.
-            if (!user.emailVerified || !pending) return false;
+            if (!registration || !pending || legacy?.role === 'admin' || legacy?.enabled === false)
+              return false;
             return { data: { ...user, email: pending.email, name: pending.name } };
+          },
+          after: async (user) => {
+            if (registration) markPending(user.id);
           },
         },
       },
@@ -178,7 +154,10 @@ export function createMarketingAuth(provisioning = false) {
               !user ||
               !resolveAccount({ ...user, emailVerified: Boolean(user.emailVerified) }, advisors())
             )
-              return false;
+              throw new APIError('FORBIDDEN', {
+                message: 'El acceso requiere aprobación del administrador.',
+                code: 'ACCESS_NOT_APPROVED',
+              });
           },
           after: async (session) => {
             recordAccountLogin(session.userId);
@@ -186,24 +165,6 @@ export function createMarketingAuth(provisioning = false) {
         },
       },
     },
-    plugins: [
-      magicLink({
-        expiresIn: 300,
-        disableSignUp: false,
-        storeToken: 'hashed',
-        rateLimit: { window: 60, max: 100 },
-        sendMagicLink: async ({ email, url }) => {
-          const identity = loginIdentity(email, advisors());
-          if (!identity) throw new Error('Access unavailable');
-          reserveAccessEmail(email);
-          await sendMailgunEmail({
-            to: identity.email,
-            subject: 'Confirma tu correo y entra a Codifika Marketing',
-            text: `Confirma tu correo y abre tu espacio comercial con este enlace de un solo uso, válido durante cinco minutos:\n\n${url}\n\nAl confirmar podrás entrar directamente como asesor. No compartas este enlace. Si no lo solicitaste, ignora este mensaje.`,
-          });
-        },
-      }),
-    ],
   });
 }
 type Auth = ReturnType<typeof createMarketingAuth>;
@@ -226,7 +187,7 @@ export async function getActor(headers: Headers): Promise<Actor | null> {
   const session = await (
     await getAuth()
   ).api.getSession({ headers, query: { disableCookieCache: true } });
-  if (!session || (!environment().local && !session.user.emailVerified)) return null;
+  if (!session) return null;
   const advisor = resolveAccount(session.user, advisors());
   return advisor ? { ...advisor, userId: session.user.id } : null;
 }
