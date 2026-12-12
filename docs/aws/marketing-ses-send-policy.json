@@ -1,0 +1,19 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SendMarketingEmail",
+      "Effect": "Allow",
+      "Action": "ses:SendEmail",
+      "Resource": [
+        "arn:aws:ses:us-east-2:728183966673:identity/marketing.codifika.net",
+        "arn:aws:ses:us-east-2:728183966673:configuration-set/my-first-configuration-set"
+      ],
+      "Condition": {
+        "StringLike": {
+          "ses:FromAddress": "*@marketing.codifika.net"
+        }
+      }
+    }
+  ]
+}

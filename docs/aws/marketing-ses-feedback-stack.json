@@ -1,0 +1,128 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "CODIFIKA SES feedback, prepared locally. Deploy only after server recovery and explicit infrastructure authorization.",
+  "Parameters": {
+    "EnableSubscription": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": ["false", "true"],
+      "Description": "Phase 2: create HTTPS subscription only after the recovered app has the topic ARN configured."
+    },
+    "EnableEvents": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": ["false", "true"],
+      "Description": "Phase 3: attach SES events only after checking subscription confirmation. Does not enable application sending."
+    }
+  },
+  "Rules": {
+    "EventsRequireSubscription": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Or": [
+              { "Fn::Equals": [{ "Ref": "EnableEvents" }, "false"] },
+              { "Fn::Equals": [{ "Ref": "EnableSubscription" }, "true"] }
+            ]
+          },
+          "AssertDescription": "EnableEvents requires EnableSubscription=true and an operator-confirmed subscription."
+        }
+      ]
+    }
+  },
+  "Conditions": {
+    "SupportedEnvironment": {
+      "Fn::And": [
+        { "Fn::Equals": [{ "Ref": "AWS::AccountId" }, "728183966673"] },
+        { "Fn::Equals": [{ "Ref": "AWS::Region" }, "us-east-2"] }
+      ]
+    },
+    "Subscribe": {
+      "Fn::And": [
+        { "Condition": "SupportedEnvironment" },
+        { "Fn::Equals": [{ "Ref": "EnableSubscription" }, "true"] }
+      ]
+    },
+    "PublishEvents": {
+      "Fn::And": [
+        { "Condition": "SupportedEnvironment" },
+        { "Fn::Equals": [{ "Ref": "EnableSubscription" }, "true"] },
+        { "Fn::Equals": [{ "Ref": "EnableEvents" }, "true"] }
+      ]
+    }
+  },
+  "Resources": {
+    "FeedbackTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Condition": "SupportedEnvironment",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "TopicName": "codifika-marketing-ses-events",
+        "FifoTopic": false,
+        "SignatureVersion": "2",
+        "Tags": [{ "Key": "Application", "Value": "codifika-marketing" }]
+      }
+    },
+    "FeedbackTopicPolicy": {
+      "Type": "AWS::SNS::TopicPolicy",
+      "Condition": "SupportedEnvironment",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "Topics": [{ "Ref": "FeedbackTopic" }],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "AllowOnlyMarketingConfigurationSet",
+              "Effect": "Allow",
+              "Principal": { "Service": "ses.amazonaws.com" },
+              "Action": "sns:Publish",
+              "Resource": { "Ref": "FeedbackTopic" },
+              "Condition": {
+                "StringEquals": {
+                  "AWS:SourceAccount": "728183966673",
+                  "AWS:SourceArn": "arn:aws:ses:us-east-2:728183966673:configuration-set/my-first-configuration-set"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "FeedbackSubscription": {
+      "Type": "AWS::SNS::Subscription",
+      "Condition": "Subscribe",
+      "DependsOn": "FeedbackTopicPolicy",
+      "Properties": {
+        "TopicArn": { "Ref": "FeedbackTopic" },
+        "Protocol": "https",
+        "Endpoint": "https://marketing.codifika.net/api/ses/webhook",
+        "RawMessageDelivery": false
+      }
+    },
+    "FeedbackDestination": {
+      "Type": "AWS::SES::ConfigurationSetEventDestination",
+      "Condition": "PublishEvents",
+      "DependsOn": ["FeedbackTopicPolicy", "FeedbackSubscription"],
+      "Properties": {
+        "ConfigurationSetName": "my-first-configuration-set",
+        "EventDestination": {
+          "Name": "codifika-dashboard-feedback",
+          "Enabled": true,
+          "MatchingEventTypes": ["DELIVERY", "BOUNCE", "COMPLAINT", "REJECT", "DELIVERY_DELAY"],
+          "SnsDestination": { "TopicARN": { "Ref": "FeedbackTopic" } }
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "EnvironmentSupported": { "Value": { "Fn::If": ["SupportedEnvironment", "true", "false"] } },
+    "TopicArn": { "Condition": "SupportedEnvironment", "Value": { "Ref": "FeedbackTopic" } },
+    "WebhookEndpoint": {
+      "Condition": "SupportedEnvironment",
+      "Value": "https://marketing.codifika.net/api/ses/webhook"
+    }
+  }
+}

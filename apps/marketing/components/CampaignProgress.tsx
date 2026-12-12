@@ -1,30 +1,28 @@
 'use client';
 import { Mail, Pause, Play, RotateCcw } from 'lucide-react';
 import type { DashboardData } from '@/lib/business';
+import { campaignStatusLabel } from '@/lib/campaign-status';
 import { AttachmentList } from './CampaignAttachments';
 export type CampaignRecord = DashboardData['campaigns'][number];
-const labels: Record<string, string> = {
-  draft: 'Borrador',
-  queued: 'En cola',
-  sending: 'Procesando',
-  completed: 'Completada',
-  paused: 'Pausada',
-  needs_review: 'Revisar incidencias',
-};
 export default function CampaignProgress({
   campaigns,
   demo = false,
   onControl,
+  busy = false,
+  canResume = true,
 }: {
   campaigns: CampaignRecord[];
   demo?: boolean;
   onControl?: (id: string, action: 'pause' | 'resume' | 'retry') => void;
+  busy?: boolean;
+  canResume?: boolean;
 }) {
   const visible = campaigns;
   return (
     <section
       className="panel campaign-monitor"
       aria-label={demo ? 'Progreso simulado de campañas' : 'Progreso de campañas'}
+      aria-busy={busy}
     >
       <div className="panel-heading">
         <div>
@@ -54,7 +52,9 @@ export default function CampaignProgress({
                       {demo ? ' · Simulación' : ''}
                     </p>
                   </div>
-                  <span className={`badge status-${c.status}`}>{labels[c.status] || c.status}</span>
+                  <span className={`badge status-${c.status}`}>
+                    {campaignStatusLabel(c.status)}
+                  </span>
                 </div>
                 <div className="campaign-progress-value">
                   <span>
@@ -86,22 +86,75 @@ export default function CampaignProgress({
                     <dd>{c.suppressed}</dd>
                   </div>
                 </dl>
+                {!demo && (
+                  <>
+                    <dl className="campaign-counts">
+                      <div>
+                        <dt>Entregas notificadas</dt>
+                        <dd>{c.delivered}</dd>
+                      </div>
+                      <div>
+                        <dt>Rebotes permanentes</dt>
+                        <dd>{c.bounced}</dd>
+                      </div>
+                      <div>
+                        <dt>Quejas</dt>
+                        <dd>{c.complained}</dd>
+                      </div>
+                    </dl>
+                    <p>
+                      Los eventos se actualizan cuando SES los notifica. La cola espera al alcanzar
+                      un cupo.
+                    </p>
+                    {c.status === 'paused' && (
+                      <p>
+                        Los pendientes están pausados. Un correo que ya está en tránsito puede
+                        completarse.
+                      </p>
+                    )}
+                    {c.status === 'needs_review' && (
+                      <p>
+                        Esta campaña necesita revisión. Los correos aceptados o de resultado
+                        incierto no se reenvían automáticamente.
+                      </p>
+                    )}
+                  </>
+                )}
                 {onControl && (
                   <div className="campaign-controls">
                     {['sending', 'queued'].includes(c.status) && (
-                      <button className="text-button" onClick={() => onControl(c.id, 'pause')}>
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => onControl(c.id, 'pause')}
+                      >
                         <Pause size={15} aria-hidden="true" />
                         Pausar<span className="sr-only"> {c.name}</span>
                       </button>
                     )}
                     {c.status === 'paused' && (
-                      <button className="text-button" onClick={() => onControl(c.id, 'resume')}>
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={
+                          busy ||
+                          (!demo &&
+                            (!canResume || c.processing > 0 || c.failed > 0 || c.uncertain > 0))
+                        }
+                        onClick={() => onControl(c.id, 'resume')}
+                      >
                         <Play size={15} aria-hidden="true" />
                         Continuar<span className="sr-only"> {c.name}</span>
                       </button>
                     )}
-                    {c.failed > 0 && (
-                      <button className="text-button" onClick={() => onControl(c.id, 'retry')}>
+                    {demo && c.failed > 0 && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => onControl(c.id, 'retry')}
+                      >
                         <RotateCcw size={15} aria-hidden="true" />
                         Reintentar incidencia (demo)<span className="sr-only"> {c.name}</span>
                       </button>

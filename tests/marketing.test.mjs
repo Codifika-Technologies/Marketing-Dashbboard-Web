@@ -7,6 +7,7 @@ import { randomBytes, createHmac } from 'node:crypto';
 import { zipSync, strToU8 } from 'fflate';
 import '../apps/marketing/scripts/register-ts.mjs';
 const root = process.cwd();
+process.env.MARKETING_EMAIL_PROVIDER = 'mailgun';
 const directory = mkdtempSync(path.join(tmpdir(), 'codifika-marketing-test-'));
 process.env.MARKETING_DATA_DIR = path.join(directory, 'staff');
 process.env.CODIFIKA_DATA_DIR = path.join(directory, 'business');
@@ -455,7 +456,17 @@ test('campaigns require permission, preview confirmation and provider activation
       'completed',
     );
     assert.equal(unsubscribe(token), true);
-    assert.equal(previewCampaign(one, campaign.id).recipients.length, 0);
+    // A historical campaign keeps its reviewed audience; opt-out excludes future drafts.
+    assert.deepEqual(
+      previewCampaign(one, campaign.id).recipients.map((row) => row.email),
+      ['one@recipient.example'],
+    );
+    const afterOptOut = createCampaign(one, {
+      name: 'Borrador después de la baja',
+      subject: 'Respeto a la baja',
+      body: 'Contenido ficticio para comprobar la exclusión de futuros envíos.',
+    });
+    assert.equal(previewCampaign(one, afterOptOut.id).recipients.length, 0);
     importContacts(one, {
       emails: ['second@recipient.example'],
       consent: true,

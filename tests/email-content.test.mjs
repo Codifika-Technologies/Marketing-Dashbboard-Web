@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
 import '../apps/marketing/scripts/register-ts.mjs';
 const { cleanEmailHtml, previewEmailHtml, emailText, emailContentIds, emailContentLimits } =
   await import('../apps/marketing/lib/email-content.ts');
@@ -79,7 +78,7 @@ test('Mailgun creates HTML plus inline and ordinary attachments using configured
     originalFetch = globalThis.fetch;
   const keys = ['MAILGUN_API_KEY', 'MAILGUN_DOMAIN', 'MAILGUN_FROM'];
   const original = keys.map((key) => process.env[key]);
-  process.env.MAILGUN_API_KEY = randomBytes(24).toString('hex');
+  process.env.MAILGUN_API_KEY = 'fixture';
   process.env.MAILGUN_DOMAIN = 'marketing.example.test';
   process.env.MAILGUN_FROM = 'advisor@marketing.example.test';
   let calls = 0;

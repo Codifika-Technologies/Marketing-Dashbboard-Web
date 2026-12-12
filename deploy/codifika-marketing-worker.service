@@ -1,0 +1,20 @@
+[Unit]
+Description=CODIFIKA Marketing Campaign Worker
+After=network.target codifika-marketing.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/apps/codifika-marketing/current/apps/marketing
+EnvironmentFile=%h/.config/codifika-marketing/production.env
+Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
+ExecStart=%h/.local/share/codifika-marketing/runtime/bin/node scripts/campaign-worker.mjs
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=180
+UMask=0077
+NoNewPrivileges=true
+MemoryMax=384M
+
+[Install]
+WantedBy=default.target

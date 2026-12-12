@@ -918,7 +918,10 @@ export default function Dashboard({
                       <dt>Correo comercial</dt>
                       <dd>
                         <Badge status={providerReady ? 'qualified' : 'pending_booking'} />
-                        <p>Mailgun {providerReady ? 'habilitado' : 'pendiente de configuración'}</p>
+                        <p>
+                          Envío de correo{' '}
+                          {providerReady ? 'habilitado' : 'pendiente de configuración'}
+                        </p>
                       </dd>
                     </div>
                     <div>

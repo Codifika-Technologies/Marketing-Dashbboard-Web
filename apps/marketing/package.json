@@ -12,6 +12,7 @@
     "advisor:create": "node scripts/create-advisor.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-sesv2": "3.1189.0",
     "better-auth": "1.7.28",
     "fflate": "0.8.3",
     "lucide-react": "^0.468.0",

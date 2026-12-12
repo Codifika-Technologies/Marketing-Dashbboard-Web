@@ -1,5 +1,11 @@
 import { dashboard, createLead, updateLead } from '@/lib/business';
-import { importContacts, createCampaign, previewCampaign, enqueueCampaign } from '@/lib/campaigns';
+import {
+  importContacts,
+  createCampaign,
+  previewCampaign,
+  enqueueCampaign,
+  controlCampaign,
+} from '@/lib/campaigns';
 import { readOwnedFile, extractEmails } from '@/lib/files';
 import {
   actorFor,
@@ -53,6 +59,9 @@ export async function POST(request: Request) {
         break;
       case 'campaign.queue':
         result = enqueueCampaign(actor, input);
+        break;
+      case 'campaign.control':
+        result = controlCampaign(actor, input);
         break;
       case 'file.extract': {
         const file = await readOwnedFile(actor, String(input.id || ''));

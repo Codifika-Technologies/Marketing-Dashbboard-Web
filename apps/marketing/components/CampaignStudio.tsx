@@ -28,6 +28,7 @@ import {
   type InlineImageSummary,
 } from '@/lib/email-content';
 import { missingPersonalization, personalize, type RecipientProfile } from '@/lib/personalization';
+import { campaignStatusLabel } from '@/lib/campaign-status';
 import { uploadCampaignFiles, discardUploads } from '@/lib/attachment-upload';
 import {
   validateAttachment,
@@ -49,6 +50,14 @@ type Review = {
   inlineImages: InlineImageSummary[];
   revision: string;
   ready: boolean;
+  budget?: {
+    limit: number;
+    used: number;
+    remaining: number;
+    rate: number;
+    reason: string | null;
+    retryAt: string | null;
+  };
   incomplete: string[];
 };
 export type StudioSimulation = {
@@ -120,6 +129,7 @@ export default function CampaignStudio({
     [confirmation, setConfirmation] = useState('');
   const region = useRef<HTMLDivElement>(null),
     lastSeed = useRef(seed);
+  const confirmed = !demo && !!review && review.campaign.status !== 'draft';
   useEffect(() => {
     if (seed !== lastSeed.current) {
       lastSeed.current = seed;
@@ -318,7 +328,7 @@ export default function CampaignStudio({
               }))
         }
       />
-      <p className={styles.hint}>Se añadirá un enlace individual de baja al enviar.</p>
+      <p className={styles.hint}>Cada envío utiliza un enlace individual de baja.</p>
     </div>
   );
   return (
@@ -350,7 +360,7 @@ export default function CampaignStudio({
         !providerReady && (
           <p className={styles.provider}>
             <strong>Envíos pendientes de conexión.</strong> Puedes preparar contactos y guardar
-            borradores; Mailgun todavía no está habilitado.
+            borradores; el envío de correo todavía no está habilitado para tu cuenta.
           </p>
         )
       )}
@@ -375,8 +385,7 @@ export default function CampaignStudio({
                     <div>
                       <strong>{campaign.name}</strong>
                       <p>
-                        {campaign.subject} ·{' '}
-                        {campaign.status === 'draft' ? 'Borrador' : campaign.status}
+                        {campaign.subject} · {campaignStatusLabel(campaign.status)}
                       </p>
                     </div>
                     {!demo && (
@@ -399,7 +408,7 @@ export default function CampaignStudio({
                           })
                         }
                       >
-                        Revisar borrador
+                        {campaign.status === 'draft' ? 'Revisar borrador' : 'Revisar campaña'}
                       </button>
                     )}
                   </li>
@@ -409,7 +418,30 @@ export default function CampaignStudio({
               <p>Todavía no has guardado una campaña.</p>
             )}
           </section>
-          <CampaignProgress campaigns={campaigns} demo={demo} onControl={onControl} />
+          <CampaignProgress
+            campaigns={campaigns}
+            demo={demo}
+            busy={busy}
+            canResume={providerReady}
+            onControl={
+              demo
+                ? onControl
+                : (id, control) => {
+                    if (control === 'retry') return;
+                    void run(async () => {
+                      const result = await request({ action: 'campaign.control', id, control });
+                      await refresh!();
+                      setNotice(
+                        control === 'pause'
+                          ? 'Campaña pausada. El correo que ya está en tránsito puede completarse.'
+                          : result.status === 'completed'
+                            ? 'Campaña completada; no quedan destinatarios pendientes.'
+                            : 'Campaña de nuevo en cola. Solo se procesarán los destinatarios pendientes.',
+                      );
+                    });
+                  }
+            }
+          />
         </>
       ) : (
         <>
@@ -943,19 +975,41 @@ export default function CampaignStudio({
                   <div className={styles.designGrid}>
                     <section className={styles.card}>
                       <span className={styles.eyebrow}>ÚLTIMA REVISIÓN</span>
-                      <h2>Un correo para cada persona</h2>
-                      <p>Comprueba los datos y cambia de destinatario en la vista previa.</p>
+                      <h2>
+                        {confirmed ? 'Revisión de la campaña' : 'Un correo para cada persona'}
+                      </h2>
+                      <p>
+                        {confirmed
+                          ? 'Estos son los destinatarios y datos guardados al confirmar la campaña.'
+                          : 'Comprueba los datos y cambia de destinatario en la vista previa.'}
+                      </p>
+                      {!demo && !confirmed && review?.budget && (
+                        <p className={styles.hint}>
+                          Tu cupo: {review.budget.used} de {review.budget.limit} destinatarios en
+                          las últimas 24 horas. Quedan {review.budget.remaining}. Ritmo máximo
+                          compartido: {review.budget.rate} por segundo.{' '}
+                          {review.budget.reason === 'review'
+                            ? 'El envío está detenido: un administrador debe revisar rebotes o quejas.'
+                            : review.budget.reason === 'configuration'
+                              ? 'Los límites requieren configuración válida.'
+                              : 'Al agotarse un cupo, la cola espera hasta que se libere capacidad.'}
+                        </p>
+                      )}
                       <div className={styles.metrics}>
                         <div>
                           <strong>{currentContacts.length}</strong>
-                          <span>Destinatarios elegibles</span>
+                          <span>
+                            {confirmed ? 'Destinatarios confirmados' : 'Destinatarios elegibles'}
+                          </span>
                         </div>
                         <div>
                           <strong>{incomplete.length}</strong>
-                          <span>Con datos por completar</span>
+                          <span>
+                            {confirmed ? 'Datos guardados incompletos' : 'Con datos por completar'}
+                          </span>
                         </div>
                       </div>
-                      {incomplete.length > 0 && (
+                      {!confirmed && incomplete.length > 0 && (
                         <p className={styles.error}>
                           Falta nombre o empresa en {incomplete.length} contactos, o el asunto
                           personalizado supera 160 caracteres. Regresa a editar antes de enviar.
@@ -980,75 +1034,93 @@ export default function CampaignStudio({
                       </ul>
                       {!currentContacts.length && (
                         <p>
-                          No hay contactos autorizados y sin baja en esta selección. El borrador
-                          está guardado.
+                          {confirmed
+                            ? 'No hay destinatarios guardados para esta campaña.'
+                            : 'No hay contactos autorizados y sin baja en esta selección. El borrador está guardado.'}
                         </p>
                       )}
-                      {!demo && (
-                        <label>
-                          Para confirmar escribe ENVIAR {currentContacts.length}
-                          <input
-                            value={confirmation}
-                            onChange={(event) => setConfirmation(event.target.value)}
-                            autoComplete="off"
-                            disabled={!review?.ready || review.campaign.status !== 'draft'}
-                          />
-                        </label>
-                      )}
-                      <button
-                        type="button"
-                        className="button primary"
-                        disabled={
-                          !currentContacts.length ||
-                          incomplete.length > 0 ||
-                          (!demo &&
-                            (!review?.ready ||
-                              review.campaign.status !== 'draft' ||
-                              confirmation !== `ENVIAR ${currentContacts.length}`))
-                        }
-                        onClick={() =>
-                          void run(async () => {
-                            if (demo) {
-                              onSimulate?.({
-                                subject,
-                                body: content.body,
-                                count: contacts.length,
-                                attachments: [
-                                  ...allFiles,
-                                  ...content.images.map((image) => image.file),
-                                ].map((file, index) => ({
-                                  id: `demo-${index}`,
-                                  name: file.name,
-                                  size: file.size,
-                                  mime: file.type,
-                                })),
-                              });
-                              setHistory(true);
-                              setNotice('La simulación está en marcha. Ningún correo fue enviado.');
-                            } else {
-                              await request({
-                                action: 'campaign.queue',
-                                id: review!.campaign.id,
-                                contactIds: review!.recipients.map((contact) => contact.id),
-                                revision: review!.revision,
-                                confirmation,
-                              });
-                              await refresh!();
-                              setReview(null);
-                              setHistory(true);
-                              setNotice('Campaña puesta en cola.');
-                            }
-                          })
-                        }
-                      >
-                        {demo
-                          ? `Simular envío de ${currentContacts.length} correos`
-                          : 'Confirmar campaña y poner en cola'}
-                      </button>
-                      {!demo && !review?.ready && (
+                      {confirmed ? (
                         <p className={styles.hint}>
-                          El envío continúa deshabilitado hasta completar Mailgun y HTTPS.
+                          Estado: {campaignStatusLabel(review?.campaign.status || '')}. Consulta el
+                          progreso y los controles en Campañas guardadas.
                         </p>
+                      ) : (
+                        <>
+                          {!demo && (
+                            <label>
+                              Para confirmar escribe ENVIAR {currentContacts.length}
+                              <input
+                                value={confirmation}
+                                onChange={(event) => setConfirmation(event.target.value)}
+                                autoComplete="off"
+                                disabled={
+                                  !review?.ready ||
+                                  review.budget?.reason === 'review' ||
+                                  review.campaign.status !== 'draft'
+                                }
+                              />
+                            </label>
+                          )}
+                          <button
+                            type="button"
+                            className="button primary"
+                            disabled={
+                              !currentContacts.length ||
+                              incomplete.length > 0 ||
+                              (!demo &&
+                                (!review?.ready ||
+                                  review.budget?.reason === 'review' ||
+                                  review.campaign.status !== 'draft' ||
+                                  confirmation !== `ENVIAR ${currentContacts.length}`))
+                            }
+                            onClick={() =>
+                              void run(async () => {
+                                if (demo) {
+                                  onSimulate?.({
+                                    subject,
+                                    body: content.body,
+                                    count: contacts.length,
+                                    attachments: [
+                                      ...allFiles,
+                                      ...content.images.map((image) => image.file),
+                                    ].map((file, index) => ({
+                                      id: `demo-${index}`,
+                                      name: file.name,
+                                      size: file.size,
+                                      mime: file.type,
+                                    })),
+                                  });
+                                  setHistory(true);
+                                  setNotice(
+                                    'La simulación está en marcha. Ningún correo fue enviado.',
+                                  );
+                                } else {
+                                  await request({
+                                    action: 'campaign.queue',
+                                    id: review!.campaign.id,
+                                    contactIds: review!.recipients.map((contact) => contact.id),
+                                    revision: review!.revision,
+                                    confirmation,
+                                  });
+                                  await refresh!();
+                                  setReview(null);
+                                  setHistory(true);
+                                  setNotice('Campaña puesta en cola.');
+                                }
+                              })
+                            }
+                          >
+                            {demo
+                              ? `Simular envío de ${currentContacts.length} correos`
+                              : 'Confirmar campaña y poner en cola'}
+                          </button>
+                          {!demo && !review?.ready && (
+                            <p className={styles.hint}>
+                              El envío continúa deshabilitado hasta configurar el proveedor, tu
+                              remitente y HTTPS.
+                            </p>
+                          )}
+                        </>
                       )}
                     </section>
                     {preview}

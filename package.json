@@ -18,7 +18,8 @@
     "test": "node --test tests/*.test.mjs",
     "security:scan": "node scripts/check-release.mjs",
     "qa:registration": "node scripts/qa-marketing-registration.mjs",
-    "worker:campaigns": "npm run worker:campaigns --workspace @codifika/marketing --"
+    "worker:campaigns": "npm run worker:campaigns --workspace @codifika/marketing --",
+    "check:ses": "node apps/marketing/scripts/check-ses.mjs --readiness --no-env-file"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
