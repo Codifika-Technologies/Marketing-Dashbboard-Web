@@ -15,6 +15,7 @@ import {
 import { selectAttachments, campaignAttachments, deliveryAttachments } from './attachments';
 import { cleanEmailHtml, emailContentIds, emailText, validContentId } from './email-content';
 import { personalize, missingPersonalization, type RecipientProfile } from './personalization';
+import { isCampaignConfirmation } from './campaign-confirmation';
 import {
   deliveryBudget,
   deliveryPolicy,
@@ -293,7 +294,7 @@ export function enqueueCampaign(actor: Actor, input: Record<string, unknown>) {
     );
   if (
     input.revision !== preview.revision ||
-    input.confirmation !== `ENVIAR ${preview.recipients.length}`
+    !isCampaignConfirmation(input.confirmation, preview.recipients.length)
   )
     throw new HttpError(
       409,

@@ -26,9 +26,13 @@ npm run qa:registration
 
 Las pruebas crean almacenamiento temporal y bloquean o simulan correo. El control visual requiere Chromium de Playwright; se puede indicar otro ejecutable instalado con `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. La ruta `/vista-previa` contiene exclusivamente ejemplos identificados como ficticios, sin conexión a datos reales.
 
+`node scripts/qa-campaign-confirmation.mjs` comprueba la revisión final en seis anchos con Edge headless y datos temporales. Mantiene el envío desactivado, simula la disponibilidad para revisar las variantes de UI e intercepta la confirmación sin iniciar un worker ni enviar correos. Los resultados y capturas quedan en `docs/qa/campaign-confirmation`, excluido de Git.
+
 ## Producción
 
 Las campañas admiten Amazon SES con un destinatario por petición, remitente asociado a la cuenta aprobada, bajas, supresión y eventos SNS firmados. La confirmación conserva una copia de la audiencia; las campañas confirmadas se pueden pausar y reanudar sin volver a enviar los destinatarios procesados. Los resultados inciertos requieren revisión.
+
+Para confirmar se escribe `ENVIAR N`, con el número exacto de destinatarios revisados. Se aceptan mayúsculas, minúsculas y espacios adicionales en cliente y servidor; un número diferente o una revisión desactualizada se rechazan. La revisión muestra el cupo disponible, la selección de vista previa, la confirmación válida y los motivos que impiden enviar. Escribir la frase no pone la campaña en cola: siempre se requiere pulsar el botón.
 
 Los cupos iniciales son 300 intentos por asesor y 3,000 compartidos en las últimas 24 horas, a un ritmo global de un mensaje por segundo. Son límites de la aplicación y deben contrastarse con la cuota y reputación reales de SES. El proceso de campañas requiere un supervisor separado; se incluye `deploy/codifika-marketing-worker.service`, que no debe iniciarse con los envíos desactivados. El diagnóstico `npm run check:ses` comprueba parámetros privados sin enviar correos ni consultar AWS. No acredita la conexión real de SNS ni autoriza activar campañas.
 
