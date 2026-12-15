@@ -1,10 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-export function assertNotPublic(directory: string) {
+export function assertNotPublic(directory: string, additionalPublicPaths: string[] = []) {
   for (const publicPath of [
     path.resolve(process.cwd(), 'public'),
     path.resolve(process.cwd(), '../../public'),
+    ...additionalPublicPaths,
   ]) {
     const relative = path.relative(publicPath, directory);
     if (

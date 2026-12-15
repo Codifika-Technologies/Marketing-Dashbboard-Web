@@ -9,6 +9,7 @@ import {
   textEmailHtml,
   previewEmailHtml,
   fileDataUrl,
+  emailLayoutLimits,
   type EmailMessage,
 } from '@/lib/email-content';
 import styles from './EmailComposer.module.css';
@@ -23,6 +24,7 @@ export default function MessageComposer({
   required = true,
   documentNames = [],
   variables = false,
+  section = 'message',
 }: {
   value: EmailMessage;
   onChange: (message: EmailMessage) => void;
@@ -33,6 +35,7 @@ export default function MessageComposer({
   required?: boolean;
   documentNames?: string[];
   variables?: boolean;
+  section?: 'message' | 'signature';
 }) {
   const id = useId(),
     editor = useRef<HTMLDivElement>(null),
@@ -64,7 +67,7 @@ export default function MessageComposer({
       image.removeAttribute('data-cid');
     }
     try {
-      const html = cleanEmailHtml(clone.innerHTML);
+      const html = cleanEmailHtml(clone.innerHTML, undefined, section);
       editor.current.dataset.value = html;
       const used = emailContentIds(html);
       onChange({
@@ -238,6 +241,9 @@ export default function MessageComposer({
       <p id={`${id}-hint`} className={styles.hint}>
         Coloca el cursor para insertar texto, variables o imágenes. Los PDF se envían adjuntos;
         puedes colocar su referencia dentro del texto.
+        {section === 'signature'
+          ? ' Las imágenes de la firma se muestran hasta 240 px de ancho.'
+          : ' Las imágenes se ajustan al correo, hasta 560 px de ancho.'}
       </p>
       <label className={styles.imagePicker}>
         <ImagePlus size={18} aria-hidden="true" /> Insertar imagen en {label.toLowerCase()}
@@ -274,12 +280,23 @@ export default function MessageComposer({
                 src: await fileDataUrl(content),
               };
               const images = [...value.images, image];
+              const measured = new Image();
+              measured.src = image.src;
+              await measured.decode();
+              const width = Math.min(
+                measured.naturalWidth,
+                section === 'signature'
+                  ? emailLayoutLimits.signatureImageWidth
+                  : emailLayoutLimits.imageWidth,
+              );
+              if (!width) throw new Error('No pudimos leer las dimensiones de la imagen.');
               if (value.html && editor.current) {
                 const range = selection.current;
                 const element = document.createElement('img');
                 element.src = image.src;
                 element.alt = file.name;
                 element.dataset.cid = image.cid;
+                element.width = width;
                 if (range && editor.current.contains(range.commonAncestorContainer)) {
                   range.deleteContents();
                   range.insertNode(element);
@@ -291,9 +308,13 @@ export default function MessageComposer({
                 const cursor = plain.current?.selectionStart ?? value.body.length;
                 const html =
                   textEmailHtml(value.body.slice(0, cursor)) +
-                  `<p><img src="cid:${image.cid}" alt="Imagen del mensaje"></p>` +
+                  `<p><img src="cid:${image.cid}" width="${width}" alt="Imagen del mensaje"></p>` +
                   textEmailHtml(value.body.slice(cursor));
-                onChange({ html: cleanEmailHtml(html), body: emailText(html), images });
+                onChange({
+                  html: cleanEmailHtml(html, undefined, section),
+                  body: emailText(html),
+                  images,
+                });
               }
             } catch (error) {
               setError((error as Error).message);

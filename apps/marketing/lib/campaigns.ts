@@ -6,10 +6,23 @@ import { resolveAccount, type AccessUser } from './account-access';
 import { authDatabase } from './storage';
 import type { Actor } from './auth';
 import { HttpError } from './security';
-import { mailgunConfiguration, sendMailgunEmail, DeliveryUncertainError } from './mailgun';
+import {
+  deliveryConfiguration,
+  senderReady,
+  sendCampaignEmail,
+  DeliveryUncertainError,
+} from './email-delivery';
 import { selectAttachments, campaignAttachments, deliveryAttachments } from './attachments';
 import { cleanEmailHtml, emailContentIds, emailText, validContentId } from './email-content';
 import { personalize, missingPersonalization, type RecipientProfile } from './personalization';
+import {
+  deliveryBudget,
+  deliveryPolicy,
+  nextDeliveryDelay,
+  reserveDelivery,
+  finishDelivery,
+  suppressEmail,
+} from './delivery-budget';
 type InlineReference = { id: string; cid: string };
 function campaignContent(id: string) {
   const row = businessDatabase()
@@ -214,11 +227,22 @@ export function previewCampaign(actor: Actor, id: string, selection?: unknown) {
       : contactIds.length
         ? `AND c.id IN (${contactIds.map(() => '?').join(',')})`
         : 'AND 0=1';
-  const contacts = businessDatabase()
-    .prepare(
-      `SELECT c.id,c.email,COALESCE(p.name,'') AS name,COALESCE(p.company,'') AS company FROM marketing_contacts c LEFT JOIN marketing_contact_profiles p ON p.contact_id=c.id WHERE c.owner_id=? AND c.consent_at IS NOT NULL AND c.email NOT IN(SELECT email FROM marketing_suppressions) ${selected} ORDER BY c.email LIMIT 501`,
-    )
-    .all(row.owner_id, ...(contactIds || [])) as unknown as ({ id: string } & RecipientProfile)[];
+  // Once queued, show the reviewed recipient snapshot rather than today's contact list.
+  const contacts = (row.status !== 'draft'
+    ? businessDatabase()
+        .prepare(
+          `SELECT r.contact_id AS id,r.email,COALESCE(p.name,'') AS name,COALESCE(p.company,'') AS company
+           FROM marketing_recipients r LEFT JOIN marketing_recipient_profiles p ON p.recipient_id=r.id
+           WHERE r.campaign_id=? ORDER BY r.email LIMIT 501`,
+        )
+        .all(id)
+    : businessDatabase()
+        .prepare(
+          `SELECT c.id,c.email,COALESCE(p.name,'') AS name,COALESCE(p.company,'') AS company FROM marketing_contacts c LEFT JOIN marketing_contact_profiles p ON p.contact_id=c.id WHERE c.owner_id=? AND c.consent_at IS NOT NULL AND c.email NOT IN(SELECT email FROM marketing_suppressions) ${selected} ORDER BY c.email LIMIT 501`,
+        )
+        .all(row.owner_id, ...(contactIds || []))) as unknown as ({
+    id: string;
+  } & RecipientProfile)[];
   if (contacts.length > 500)
     throw new HttpError(
       400,
@@ -245,7 +269,8 @@ export function previewCampaign(actor: Actor, id: string, selection?: unknown) {
       cid: image.cid,
     })),
     revision,
-    ready: mailgunConfiguration().enabled && environment().origin.startsWith('https://'),
+    budget: deliveryBudget(actor.userId),
+    ready: senderReady(actor) && environment().origin.startsWith('https://') && !!deliveryPolicy(),
   };
 }
 export function enqueueCampaign(actor: Actor, input: Record<string, unknown>) {
@@ -254,8 +279,10 @@ export function enqueueCampaign(actor: Actor, input: Record<string, unknown>) {
   if (!preview.ready)
     throw new HttpError(
       503,
-      'Los envíos están pendientes de configurar y habilitar Mailgun y el dominio HTTPS.',
+      'Configura y habilita el envío, el remitente autorizado y el dominio HTTPS.',
     );
+  if (preview.budget.reason === 'review')
+    throw new HttpError(409, 'El envío está detenido para revisar rebotes o quejas.');
   if (preview.campaign.status !== 'draft') throw new HttpError(409, 'Esta campaña ya se procesó.');
   if (!preview.recipients.length)
     throw new HttpError(400, 'No hay contactos con autorización de contacto y sin baja.');
@@ -266,12 +293,10 @@ export function enqueueCampaign(actor: Actor, input: Record<string, unknown>) {
     );
   if (
     input.revision !== preview.revision ||
-    input.confirmation !== `ENVIAR ${preview.recipients.length}`
+    input.publish !== true ||
+    input.recipientCount !== preview.recipients.length
   )
-    throw new HttpError(
-      409,
-      'Revisa la vista previa actual y confirma el número de destinatarios.',
-    );
+    throw new HttpError(409, 'Revisa la vista previa actual y pulsa Publicar y enviar campaña.');
   const db = businessDatabase();
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -300,6 +325,66 @@ export function enqueueCampaign(actor: Actor, input: Record<string, unknown>) {
   audit(actor, 'campaign.queued', id);
   return { count: preview.recipients.length };
 }
+export function controlCampaign(actor: Actor, input: Record<string, unknown>) {
+  const { id, control } = input;
+  if (
+    typeof id !== 'string' ||
+    !id ||
+    id.length > 100 ||
+    typeof control !== 'string' ||
+    !['pause', 'resume'].includes(control)
+  )
+    throw new HttpError(400, 'Selecciona una campaña y una acción válida.');
+  const db = businessDatabase();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const campaign = owned(actor, 'marketing_campaigns', id) as Campaign | undefined;
+    if (!campaign) throw new HttpError(404, 'Campaña no encontrada.');
+    if (
+      db.prepare('SELECT campaign_id FROM marketing_campaign_archives WHERE campaign_id=?').get(id)
+    )
+      throw new HttpError(409, 'Restaura la campaña archivada antes de cambiar sus envíos.');
+    let status: string;
+    if (control === 'pause') {
+      if (!['queued', 'sending', 'paused'].includes(campaign.status))
+        throw new HttpError(409, 'Solo puedes pausar una campaña en cola o en proceso.');
+      status = 'paused';
+    } else {
+      if (campaign.status !== 'paused')
+        throw new HttpError(409, 'Solo puedes continuar una campaña pausada.');
+      const issues = db
+        .prepare(
+          `SELECT COALESCE(SUM(status='processing'),0) AS processing,
+           COALESCE(SUM(status IN ('failed','unknown')),0) AS incidents,
+           COALESCE(SUM(status='pending'),0) AS pending
+           FROM marketing_recipients WHERE campaign_id=?`,
+        )
+        .get(id) as { processing: number; incidents: number; pending: number };
+      if (issues.processing)
+        throw new HttpError(409, 'Hay un correo todavía en proceso. Espera antes de continuar.');
+      if (issues.incidents)
+        throw new HttpError(409, 'Esta campaña necesita revisión; no se repetirán envíos.');
+      if (!senderReady(actor) || !environment().origin.startsWith('https://') || !deliveryPolicy())
+        throw new HttpError(503, 'El envío todavía no está habilitado para tu cuenta.');
+      if (deliveryBudget(actor.userId).reason === 'review')
+        throw new HttpError(409, 'El envío está detenido para revisar rebotes o quejas.');
+      status = issues.pending ? 'queued' : 'completed';
+    }
+    if (campaign.status !== status) {
+      db.prepare('UPDATE marketing_campaigns SET status=? WHERE id=? AND owner_id=?').run(
+        status,
+        id,
+        actor.userId,
+      );
+      audit(actor, control === 'pause' ? 'campaign.paused' : 'campaign.resumed', id);
+    }
+    db.exec('COMMIT');
+    return { status };
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 export function unsubscribe(token: string) {
   if (!/^[a-zA-Z0-9_-]{43}$/.test(token)) return false;
   const db = businessDatabase();
@@ -307,18 +392,22 @@ export function unsubscribe(token: string) {
     .prepare('SELECT email FROM marketing_recipients WHERE token_hash=?')
     .get(fingerprint(token)) as { email: string } | undefined;
   if (!recipient) return false;
-  db.prepare('INSERT OR IGNORE INTO marketing_suppressions VALUES(?,?,?)').run(
-    recipient.email,
-    'unsubscribe',
-    new Date().toISOString(),
-  );
-  db.prepare(
-    `UPDATE marketing_recipients SET status='suppressed' WHERE email=? AND status='pending'`,
-  ).run(recipient.email);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    suppressEmail(recipient.email, 'unsubscribe');
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
   return true;
 }
 export async function processCampaignBatch(maximum = 10) {
-  if (!mailgunConfiguration().enabled || !environment().origin.startsWith('https://'))
+  if (
+    !deliveryConfiguration().enabled ||
+    !environment().origin.startsWith('https://') ||
+    !deliveryPolicy()
+  )
     return { processed: 0, configured: false };
   const db = businessDatabase();
   db.exec(
@@ -335,18 +424,19 @@ export async function processCampaignBatch(maximum = 10) {
   try {
     // A crash after claiming a message requires operator review; never resend it automatically.
     db.prepare(
-      `UPDATE marketing_campaigns SET status='needs_review' WHERE status IN ('queued','sending') AND id IN (SELECT campaign_id FROM marketing_recipients WHERE status='processing')`,
+      `UPDATE marketing_campaigns SET status='needs_review' WHERE status IN ('queued','sending','paused') AND id IN (SELECT campaign_id FROM marketing_recipients WHERE status='processing')`,
     ).run();
     db.prepare(
       `UPDATE marketing_campaigns SET status='completed' WHERE status IN ('queued','sending') AND NOT EXISTS (SELECT 1 FROM marketing_recipients r WHERE r.campaign_id=marketing_campaigns.id AND r.status IN ('pending','processing','failed','unknown'))`,
     ).run();
     let processed = 0;
+    const excludedOwners: string[] = [];
     for (let i = 0; i < Math.min(10, maximum); i++) {
       const item = db
         .prepare(
-          `SELECT r.id,r.email,r.token,r.contact_id,c.id AS campaignId,c.owner_id,c.subject,c.body FROM marketing_recipients r JOIN marketing_campaigns c ON c.id=r.campaign_id WHERE r.status='pending' AND c.status IN ('queued','sending') ORDER BY c.created_at,r.id LIMIT 1`,
+          `SELECT r.id,r.email,r.token,r.contact_id,c.id AS campaignId,c.owner_id,c.subject,c.body FROM marketing_recipients r JOIN marketing_campaigns c ON c.id=r.campaign_id WHERE r.status='pending' AND c.status IN ('queued','sending') ${excludedOwners.length ? `AND c.owner_id NOT IN (${excludedOwners.map(() => '?').join(',')})` : ''} ORDER BY c.created_at,r.id LIMIT 1`,
         )
-        .get() as
+        .get(...excludedOwners) as
         | {
             id: string;
             email: string;
@@ -359,6 +449,12 @@ export async function processCampaignBatch(maximum = 10) {
           }
         | undefined;
       if (!item) break;
+      const budget = deliveryBudget(item.owner_id);
+      if (budget.reason === 'advisor') {
+        excludedOwners.push(item.owner_id);
+        continue;
+      }
+      if (budget.reason) break;
       const user = authDatabase()
         .prepare('SELECT id,email,name,emailVerified FROM user WHERE id=?')
         .get(item.owner_id) as AccessUser | undefined;
@@ -382,13 +478,17 @@ export async function processCampaignBatch(maximum = 10) {
       }
       const claim = db
         .prepare(
-          `UPDATE marketing_recipients SET status='processing' WHERE id=? AND status='pending'`,
+          `UPDATE marketing_recipients SET status='processing' WHERE id=? AND status='pending'
+           AND EXISTS(SELECT 1 FROM marketing_campaigns c WHERE c.id=marketing_recipients.campaign_id AND c.status IN ('queued','sending'))`,
         )
         .run(item.id);
       if (!claim.changes) continue;
-      db.prepare(`UPDATE marketing_campaigns SET status='sending' WHERE id=?`).run(item.campaignId);
+      db.prepare(
+        `UPDATE marketing_campaigns SET status='sending' WHERE id=? AND status IN ('queued','sending')`,
+      ).run(item.campaignId);
       const url = new URL(`/baja?token=${encodeURIComponent(item.token)}`, environment().origin)
         .href;
+      let providerAccepted = false;
       try {
         const content = campaignContent(item.campaignId);
         const files = await deliveryAttachments(item.campaignId, item.owner_id);
@@ -402,32 +502,104 @@ export async function processCampaignBatch(maximum = 10) {
         };
         if (missingPersonalization(item.subject + '\n' + item.body, recipient).length)
           throw new Error('Incomplete personalization');
-        const providerId = await sendMailgunEmail({
-          to: item.email,
-          subject: personalize(item.subject, recipient),
-          text: `${personalize(item.body, recipient)}\n\nCodifika Technologies\nPara dejar de recibir estas comunicaciones: ${url}`,
-          unsubscribeUrl: url,
-          tag: item.campaignId,
-          html: content.html ? personalize(content.html, recipient, true) : undefined,
-          inlineImages: content.images.map((image) => {
-            const file = files.find((file) => file.id === image.id);
-            if (!file) throw new Error('Missing inline image');
-            return { cid: image.cid, contentType: file.mime, buffer: file.buffer };
-          }),
-          attachments: files
-            .filter((file) => !content.images.some((image) => image.id === file.id))
-            .map((file) => ({
-              name: file.name,
-              contentType: file.mime,
-              buffer: file.buffer,
-            })),
-        });
+        const delay = nextDeliveryDelay();
+        if (delay > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(delay, 1000)));
+        // Recheck after async file reads/rate pacing: a queued address may have opted out.
+        const suppressed = db
+          .prepare('SELECT email FROM marketing_suppressions WHERE email=?')
+          .get(item.email);
+        const consent = db
+          .prepare('SELECT id FROM marketing_contacts WHERE id=? AND consent_at IS NOT NULL')
+          .get(item.contact_id);
+        const activeUser = authDatabase()
+          .prepare('SELECT id,email,name,emailVerified FROM user WHERE id=?')
+          .get(item.owner_id) as AccessUser | undefined;
+        const currentLease = db
+          .prepare('SELECT owner,expires_at FROM marketing_worker_lease WHERE id=1')
+          .get() as { owner: string; expires_at: number } | undefined;
+        const currentCampaign = db
+          .prepare('SELECT status FROM marketing_campaigns WHERE id=?')
+          .get(item.campaignId) as { status: string } | undefined;
+        if (!currentCampaign || !['queued', 'sending'].includes(currentCampaign.status)) {
+          db.prepare(
+            "UPDATE marketing_recipients SET status='pending' WHERE id=? AND status='processing'",
+          ).run(item.id);
+          continue;
+        }
+        if (suppressed || !consent) {
+          db.prepare("UPDATE marketing_recipients SET status='suppressed',token='' WHERE id=?").run(
+            item.id,
+          );
+          continue;
+        }
+        if (!activeUser || !resolveAccount(activeUser, advisors())) {
+          db.prepare("UPDATE marketing_recipients SET status='pending' WHERE id=?").run(item.id);
+          db.prepare("UPDATE marketing_campaigns SET status='paused' WHERE id=?").run(
+            item.campaignId,
+          );
+          continue;
+        }
+        if (
+          !deliveryConfiguration().enabled ||
+          !currentLease ||
+          currentLease.owner !== owner ||
+          currentLease.expires_at <= Date.now()
+        ) {
+          db.prepare("UPDATE marketing_recipients SET status='pending' WHERE id=?").run(item.id);
+          break;
+        }
+        const blocked = reserveDelivery(item.id, item.owner_id);
+        if (blocked) {
+          if (blocked === 'duplicate') {
+            db.prepare("UPDATE marketing_recipients SET status='unknown',token='' WHERE id=?").run(
+              item.id,
+            );
+            db.prepare("UPDATE marketing_campaigns SET status='needs_review' WHERE id=?").run(
+              item.campaignId,
+            );
+            break;
+          }
+          db.prepare("UPDATE marketing_recipients SET status='pending' WHERE id=?").run(item.id);
+          if (blocked === 'advisor') {
+            excludedOwners.push(item.owner_id);
+            continue;
+          }
+          break;
+        }
+        const providerId = await sendCampaignEmail(
+          {
+            to: item.email,
+            subject: personalize(item.subject, recipient),
+            text: `${personalize(item.body, recipient)}\n\nCodifika Technologies\nPara dejar de recibir estas comunicaciones: ${url}`,
+            unsubscribeUrl: url,
+            tag: item.campaignId,
+            recipientId: item.id,
+            html: content.html ? personalize(content.html, recipient, true) : undefined,
+            inlineImages: content.images.map((image) => {
+              const file = files.find((file) => file.id === image.id);
+              if (!file) throw new Error('Missing inline image');
+              return { cid: image.cid, contentType: file.mime, buffer: file.buffer };
+            }),
+            attachments: files
+              .filter((file) => !content.images.some((image) => image.id === file.id))
+              .map((file) => ({
+                name: file.name,
+                contentType: file.mime,
+                buffer: file.buffer,
+              })),
+          },
+          { email: user.email, name: user.name },
+        );
+        providerAccepted = true;
         db.prepare(
           `UPDATE marketing_recipients SET status='accepted',provider_id=?,token='' WHERE id=?`,
         ).run(providerId, item.id);
+        finishDelivery(item.id, 'accepted', providerId);
       } catch (error) {
+        const uncertain = providerAccepted || error instanceof DeliveryUncertainError;
+        finishDelivery(item.id, uncertain ? 'unknown' : 'rejected');
         db.prepare(`UPDATE marketing_recipients SET status=?,last_error=?,token='' WHERE id=?`).run(
-          error instanceof DeliveryUncertainError ? 'unknown' : 'failed',
+          uncertain ? 'unknown' : 'failed',
           'El proveedor no confirmó la aceptación. Revisión manual necesaria.',
           item.id,
         );
@@ -443,9 +615,9 @@ export async function processCampaignBatch(maximum = 10) {
         )
         .get(item.campaignId) as { count: number };
       if (!remaining.count)
-        db.prepare(`UPDATE marketing_campaigns SET status='completed' WHERE id=?`).run(
-          item.campaignId,
-        );
+        db.prepare(
+          `UPDATE marketing_campaigns SET status='completed' WHERE id=? AND status IN ('queued','sending','paused')`,
+        ).run(item.campaignId);
     }
     return { processed, configured: true };
   } finally {
@@ -494,9 +666,5 @@ export function handleMailgunWebhook(input: Record<string, unknown>) {
     ['unsubscribed', 'complained'].includes(kind) ||
     (kind === 'failed' && event.severity === 'permanent')
   )
-    db.prepare('INSERT OR IGNORE INTO marketing_suppressions VALUES(?,?,?)').run(
-      event.recipient.toLowerCase(),
-      kind,
-      new Date().toISOString(),
-    );
+    suppressEmail(event.recipient.toLowerCase(), kind);
 }

@@ -1,14 +1,18 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CircleAlert,
+  CircleCheck,
+  Eye,
   FileUp,
   Mail,
   PenLine,
   Plus,
   Save,
+  Send,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -28,6 +32,7 @@ import {
   type InlineImageSummary,
 } from '@/lib/email-content';
 import { missingPersonalization, personalize, type RecipientProfile } from '@/lib/personalization';
+import { campaignStatusLabel } from '@/lib/campaign-status';
 import { uploadCampaignFiles, discardUploads } from '@/lib/attachment-upload';
 import {
   validateAttachment,
@@ -49,6 +54,14 @@ type Review = {
   inlineImages: InlineImageSummary[];
   revision: string;
   ready: boolean;
+  budget?: {
+    limit: number;
+    used: number;
+    remaining: number;
+    rate: number;
+    reason: string | null;
+    retryAt: string | null;
+  };
   incomplete: string[];
 };
 export type StudioSimulation = {
@@ -72,7 +85,9 @@ function combine(message: EmailMessage, signature: EmailMessage, signaturePdf: F
   const html =
     (message.html || textEmailHtml(message.body)) +
     (signature.body || signature.html
-      ? '<hr>' + (signature.html || textEmailHtml(signature.body))
+      ? '<hr><div data-email-section="signature">' +
+        (signature.html || textEmailHtml(signature.body)) +
+        '</div>'
       : '') +
     (signaturePdf ? textEmailHtml(`Firma adjunta: ${signaturePdf.name}`) : '');
   return { html, body: emailText(html), images: [...message.images, ...signature.images] };
@@ -84,6 +99,7 @@ export default function CampaignStudio({
   providerReady,
   refresh,
   seed = '',
+  defaultSignature = '',
   demo = false,
   onSimulate,
   onControl,
@@ -93,6 +109,7 @@ export default function CampaignStudio({
   providerReady: boolean;
   refresh?: () => Promise<DashboardData>;
   seed?: string;
+  defaultSignature?: string;
   demo?: boolean;
   onSimulate?: (value: StudioSimulation) => void;
   onControl?: (id: string, action: 'pause' | 'resume' | 'retry') => void;
@@ -100,6 +117,11 @@ export default function CampaignStudio({
   const [step, setStep] = useState(0),
     [tab, setTab] = useState('paste'),
     [history, setHistory] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const visibleCampaigns = campaigns.filter(
+    (campaign) => Boolean(campaign.archivedAt) === showArchived,
+  );
+  const archivedCount = campaigns.filter((campaign) => campaign.archivedAt).length;
   const [contacts, setContacts] = useState<Contact[]>([]),
     [paste, setPaste] = useState(seed),
     [notice, setNotice] = useState(''),
@@ -111,15 +133,19 @@ export default function CampaignStudio({
   const [name, setName] = useState(''),
     [subject, setSubject] = useState('');
   const [message, setMessage] = useState(emptyEmailMessage),
-    [signature, setSignature] = useState(emptyEmailMessage);
+    [signature, setSignature] = useState<EmailMessage>(() => ({
+      body: defaultSignature,
+      html: defaultSignature ? textEmailHtml(defaultSignature) : '',
+      images: [],
+    }));
   const [files, setFiles] = useState<File[]>([]),
     [signaturePdf, setSignaturePdf] = useState<File | null>(null);
   const [recipientIndex, setRecipientIndex] = useState(0),
     [review, setReview] = useState<Review | null>(null),
-    [historical, setHistorical] = useState(false),
-    [confirmation, setConfirmation] = useState('');
+    [historical, setHistorical] = useState(false);
   const region = useRef<HTMLDivElement>(null),
     lastSeed = useRef(seed);
+  const confirmed = !demo && !!review && review.campaign.status !== 'draft';
   useEffect(() => {
     if (seed !== lastSeed.current) {
       lastSeed.current = seed;
@@ -142,9 +168,23 @@ export default function CampaignStudio({
       missingPersonalization(template.subject + '\n' + template.body, contact).length ||
       personalize(template.subject, contact).length > 160,
   );
+  const sendDescriptionId = useId();
+  const sendBlocker = !currentContacts.length
+    ? 'No hay destinatarios elegibles. Revisa la autorización y las bajas en Contactos.'
+    : incomplete.length
+      ? `Completa los datos de ${incomplete.length} destinatarios o revisa sus asuntos antes de enviar.`
+      : !demo && review?.budget?.reason === 'review'
+        ? 'El envío está detenido por rebotes o quejas. Un administrador debe revisarlo.'
+        : !demo && review?.budget?.reason === 'configuration'
+          ? 'Un administrador debe revisar la configuración del cupo antes de enviar.'
+          : !demo && review?.campaign.status !== 'draft'
+            ? 'Guarda y revisa el borrador actual antes de confirmar el envío.'
+            : !demo && !review?.ready
+              ? 'El envío no está disponible para tu cuenta. Revisa el remitente autorizado y la conexión del servicio.'
+              : null;
+  const canSend = !sendBlocker;
   function update() {
     setReview(null);
-    setConfirmation('');
     setError('');
   }
   function go(next: number) {
@@ -318,7 +358,7 @@ export default function CampaignStudio({
               }))
         }
       />
-      <p className={styles.hint}>Se añadirá un enlace individual de baja al enviar.</p>
+      <p className={styles.hint}>Cada envío utiliza un enlace individual de baja.</p>
     </div>
   );
   return (
@@ -341,7 +381,9 @@ export default function CampaignStudio({
             setHistory(!history);
           }}
         >
-          {history ? 'Volver al editor' : `Campañas guardadas (${campaigns.length})`}
+          {history
+            ? 'Volver al editor'
+            : `Campañas guardadas (${campaigns.length - archivedCount})`}
         </button>
       </div>
       {demo ? (
@@ -350,7 +392,7 @@ export default function CampaignStudio({
         !providerReady && (
           <p className={styles.provider}>
             <strong>Envíos pendientes de conexión.</strong> Puedes preparar contactos y guardar
-            borradores; Mailgun todavía no está habilitado.
+            borradores; el envío de correo todavía no está habilitado para tu cuenta.
           </p>
         )
       )}
@@ -368,15 +410,44 @@ export default function CampaignStudio({
         <>
           <section className={styles.card}>
             <h2>Borradores y campañas</h2>
-            {campaigns.length ? (
+            {!demo && (
+              <>
+                <div
+                  className="campaign-history-filters"
+                  role="group"
+                  aria-label="Mostrar campañas"
+                >
+                  <button
+                    type="button"
+                    className="button secondary"
+                    aria-pressed={!showArchived}
+                    onClick={() => setShowArchived(false)}
+                  >
+                    Sin archivar ({campaigns.length - archivedCount})
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    aria-pressed={showArchived}
+                    onClick={() => setShowArchived(true)}
+                  >
+                    Archivadas ({archivedCount})
+                  </button>
+                </div>
+                <p>
+                  Archiva las campañas para quitarlas de esta vista o elimina los borradores que ya
+                  no necesites.
+                </p>
+              </>
+            )}
+            {visibleCampaigns.length ? (
               <ul className={styles.history}>
-                {campaigns.map((campaign) => (
+                {visibleCampaigns.map((campaign) => (
                   <li key={campaign.id}>
                     <div>
                       <strong>{campaign.name}</strong>
                       <p>
-                        {campaign.subject} ·{' '}
-                        {campaign.status === 'draft' ? 'Borrador' : campaign.status}
+                        {campaign.subject} · {campaignStatusLabel(campaign.status)}
                       </p>
                     </div>
                     {!demo && (
@@ -399,17 +470,70 @@ export default function CampaignStudio({
                           })
                         }
                       >
-                        Revisar borrador
+                        {campaign.status === 'draft' ? 'Revisar borrador' : 'Revisar campaña'}
                       </button>
                     )}
                   </li>
                 ))}
               </ul>
             ) : (
-              <p>Todavía no has guardado una campaña.</p>
+              <p>
+                {showArchived
+                  ? 'No tienes campañas archivadas.'
+                  : 'Todavía no has guardado una campaña sin archivar.'}
+              </p>
             )}
           </section>
-          <CampaignProgress campaigns={campaigns} demo={demo} onControl={onControl} />
+          <CampaignProgress
+            campaigns={visibleCampaigns}
+            archived={showArchived}
+            demo={demo}
+            busy={busy}
+            canResume={providerReady}
+            onManage={
+              demo
+                ? undefined
+                : async (id, control) => {
+                    let succeeded = false;
+                    await run(async () => {
+                      await request({ action: 'campaign.manage', id, control, confirmed: true });
+                      await refresh!();
+                      if (review?.campaign.id === id) {
+                        setReview(null);
+                        setHistorical(false);
+                        setStep(0);
+                      }
+                      setNotice(
+                        control === 'deleteDraft'
+                          ? 'Borrador eliminado. Tus contactos y archivos se conservan.'
+                          : control === 'archive'
+                            ? 'Campaña archivada. Puedes restaurarla desde Archivadas.'
+                            : 'Campaña restaurada. No se han reanudado ni repetido envíos.',
+                      );
+                      succeeded = true;
+                    });
+                    return succeeded;
+                  }
+            }
+            onControl={
+              demo
+                ? onControl
+                : (id, control) => {
+                    if (control === 'retry') return;
+                    void run(async () => {
+                      const result = await request({ action: 'campaign.control', id, control });
+                      await refresh!();
+                      setNotice(
+                        control === 'pause'
+                          ? 'Campaña pausada. El correo que ya está en tránsito puede completarse.'
+                          : result.status === 'completed'
+                            ? 'Campaña completada; no quedan destinatarios pendientes.'
+                            : 'Campaña de nuevo en cola. Solo se procesarán los destinatarios pendientes.',
+                      );
+                    });
+                  }
+            }
+          />
         </>
       ) : (
         <>
@@ -870,6 +994,7 @@ export default function CampaignStudio({
                         <MessageComposer
                           disabled={busy || checking}
                           label="Firma"
+                          section="signature"
                           required={false}
                           variables
                           value={signature}
@@ -941,31 +1066,56 @@ export default function CampaignStudio({
               {step === 2 && (
                 <>
                   <div className={styles.designGrid}>
-                    <section className={styles.card}>
+                    <section className={`${styles.card} ${styles.reviewCard}`}>
                       <span className={styles.eyebrow}>ÚLTIMA REVISIÓN</span>
-                      <h2>Un correo para cada persona</h2>
-                      <p>Comprueba los datos y cambia de destinatario en la vista previa.</p>
+                      <h2>{confirmed ? 'Revisión de la campaña' : 'Revisa y confirma el envío'}</h2>
+                      <p>
+                        {confirmed
+                          ? 'Estos son los destinatarios y datos guardados al confirmar la campaña.'
+                          : 'Cada persona recibirá su propio correo. Revisa el mensaje antes de confirmar.'}
+                      </p>
+                      {!demo && !confirmed && review?.budget && (
+                        <div className={styles.reviewBudget}>
+                          <div>
+                            <span>Tu cupo disponible</span>
+                            <strong>
+                              {review.budget.remaining} <small>de {review.budget.limit}</small>
+                            </strong>
+                          </div>
+                          <details>
+                            <summary>Cómo funciona el cupo</summary>
+                            <p>
+                              Has usado {review.budget.used} destinatarios en las últimas 24 horas.
+                              El ritmo compartido es de {review.budget.rate} por segundo. Si se
+                              agota un cupo, la campaña espera hasta que se libere capacidad.
+                            </p>
+                          </details>
+                        </div>
+                      )}
                       <div className={styles.metrics}>
                         <div>
                           <strong>{currentContacts.length}</strong>
-                          <span>Destinatarios elegibles</span>
+                          <span>
+                            {confirmed ? 'Destinatarios confirmados' : 'Destinatarios elegibles'}
+                          </span>
                         </div>
                         <div>
                           <strong>{incomplete.length}</strong>
-                          <span>Con datos por completar</span>
+                          <span>
+                            {confirmed ? 'Datos guardados incompletos' : 'Con datos por completar'}
+                          </span>
                         </div>
                       </div>
-                      {incomplete.length > 0 && (
-                        <p className={styles.error}>
-                          Falta nombre o empresa en {incomplete.length} contactos, o el asunto
-                          personalizado supera 160 caracteres. Regresa a editar antes de enviar.
-                        </p>
-                      )}
+                      <div className={styles.recipientHeading}>
+                        <h3>Destinatarios</h3>
+                        <p>Selecciona una persona para ver su correo.</p>
+                      </div>
                       <ul className={styles.recipients}>
                         {currentContacts.map((contact, index) => (
                           <li key={contact.email}>
                             <button
                               type="button"
+                              aria-label={`Ver correo de ${contact.name || contact.email}`}
                               aria-pressed={recipientIndex === index}
                               onClick={() => setRecipientIndex(index)}
                             >
@@ -974,81 +1124,102 @@ export default function CampaignStudio({
                                 <small>{contact.company || 'Sin empresa'}</small>
                               </strong>
                               <span>{contact.email}</span>
+                              <Eye size={16} aria-hidden="true" />
                             </button>
                           </li>
                         ))}
                       </ul>
                       {!currentContacts.length && (
                         <p>
-                          No hay contactos autorizados y sin baja en esta selección. El borrador
-                          está guardado.
+                          {confirmed
+                            ? 'No hay destinatarios guardados para esta campaña.'
+                            : 'No hay contactos autorizados y sin baja en esta selección. El borrador está guardado.'}
                         </p>
                       )}
-                      {!demo && (
-                        <label>
-                          Para confirmar escribe ENVIAR {currentContacts.length}
-                          <input
-                            value={confirmation}
-                            onChange={(event) => setConfirmation(event.target.value)}
-                            autoComplete="off"
-                            disabled={!review?.ready || review.campaign.status !== 'draft'}
-                          />
-                        </label>
-                      )}
-                      <button
-                        type="button"
-                        className="button primary"
-                        disabled={
-                          !currentContacts.length ||
-                          incomplete.length > 0 ||
-                          (!demo &&
-                            (!review?.ready ||
-                              review.campaign.status !== 'draft' ||
-                              confirmation !== `ENVIAR ${currentContacts.length}`))
-                        }
-                        onClick={() =>
-                          void run(async () => {
-                            if (demo) {
-                              onSimulate?.({
-                                subject,
-                                body: content.body,
-                                count: contacts.length,
-                                attachments: [
-                                  ...allFiles,
-                                  ...content.images.map((image) => image.file),
-                                ].map((file, index) => ({
-                                  id: `demo-${index}`,
-                                  name: file.name,
-                                  size: file.size,
-                                  mime: file.type,
-                                })),
-                              });
-                              setHistory(true);
-                              setNotice('La simulación está en marcha. Ningún correo fue enviado.');
-                            } else {
-                              await request({
-                                action: 'campaign.queue',
-                                id: review!.campaign.id,
-                                contactIds: review!.recipients.map((contact) => contact.id),
-                                revision: review!.revision,
-                                confirmation,
-                              });
-                              await refresh!();
-                              setReview(null);
-                              setHistory(true);
-                              setNotice('Campaña puesta en cola.');
-                            }
-                          })
-                        }
-                      >
-                        {demo
-                          ? `Simular envío de ${currentContacts.length} correos`
-                          : 'Confirmar campaña y poner en cola'}
-                      </button>
-                      {!demo && !review?.ready && (
+                      {confirmed ? (
                         <p className={styles.hint}>
-                          El envío continúa deshabilitado hasta completar Mailgun y HTTPS.
+                          Estado: {campaignStatusLabel(review?.campaign.status || '')}. Consulta el
+                          progreso y los controles en Campañas guardadas.
                         </p>
+                      ) : (
+                        <div className={styles.sendConfirmation}>
+                          {sendBlocker && (
+                            <p id={sendDescriptionId} className={styles.sendBlocker} role="status">
+                              <CircleAlert size={18} aria-hidden="true" />
+                              <span>{sendBlocker}</span>
+                            </p>
+                          )}
+                          {!demo && !sendBlocker && (
+                            <p id={sendDescriptionId} className={styles.sendSummary}>
+                              <CircleCheck size={20} aria-hidden="true" />
+                              <span>
+                                Al publicar se enviará un correo individual a{' '}
+                                <strong>
+                                  {currentContacts.length === 1
+                                    ? '1 destinatario revisado'
+                                    : `los ${currentContacts.length} destinatarios revisados`}
+                                </strong>
+                                .
+                              </span>
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            className={`button primary ${styles.sendButton}`}
+                            disabled={!canSend || busy}
+                            aria-describedby={!demo || sendBlocker ? sendDescriptionId : undefined}
+                            aria-busy={busy}
+                            onClick={() =>
+                              void run(async () => {
+                                if (demo) {
+                                  onSimulate?.({
+                                    subject,
+                                    body: content.body,
+                                    count: contacts.length,
+                                    attachments: [
+                                      ...allFiles,
+                                      ...content.images.map((image) => image.file),
+                                    ].map((file, index) => ({
+                                      id: `demo-${index}`,
+                                      name: file.name,
+                                      size: file.size,
+                                      mime: file.type,
+                                    })),
+                                  });
+                                  setHistory(true);
+                                  setNotice(
+                                    'La simulación está en marcha. Ningún correo fue enviado.',
+                                  );
+                                } else {
+                                  await request({
+                                    action: 'campaign.queue',
+                                    id: review!.campaign.id,
+                                    contactIds: review!.recipients.map((contact) => contact.id),
+                                    revision: review!.revision,
+                                    publish: true,
+                                    recipientCount: review!.recipients.length,
+                                  });
+                                  await refresh!();
+                                  setReview(null);
+                                  setHistory(true);
+                                  setNotice('Campaña publicada y puesta en cola.');
+                                }
+                              })
+                            }
+                          >
+                            <Send size={18} aria-hidden="true" />
+                            {demo
+                              ? `Simular envío de ${currentContacts.length} ${currentContacts.length === 1 ? 'correo' : 'correos'}`
+                              : busy
+                                ? 'Publicando campaña…'
+                                : 'Publicar y enviar campaña'}
+                          </button>
+                          {!demo && !sendBlocker && (
+                            <p className={styles.sendNote}>
+                              Podrás seguir el avance en Campañas guardadas.
+                            </p>
+                          )}
+                        </div>
                       )}
                     </section>
                     {preview}

@@ -2,8 +2,9 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getActor } from '@/lib/auth';
 import { dashboard } from '@/lib/business';
-import { mailgunConfiguration } from '@/lib/mailgun';
+import { senderReady } from '@/lib/email-delivery';
 import Dashboard from '@/components/Dashboard';
+import { readProfile } from '@/lib/profile';
 export const dynamic = 'force-dynamic';
 export default async function Page() {
   const actor = await getActor(new Headers(await headers()));
@@ -12,7 +13,8 @@ export default async function Page() {
     <Dashboard
       initial={dashboard(actor)}
       actor={{ name: actor.name, email: actor.email, role: actor.role, userId: actor.userId }}
-      providerReady={mailgunConfiguration().enabled}
+      initialProfile={readProfile(actor)}
+      providerReady={senderReady(actor)}
     />
   );
 }

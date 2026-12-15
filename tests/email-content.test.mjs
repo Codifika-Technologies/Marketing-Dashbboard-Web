@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
 import '../apps/marketing/scripts/register-ts.mjs';
 const { cleanEmailHtml, previewEmailHtml, emailText, emailContentIds, emailContentLimits } =
   await import('../apps/marketing/lib/email-content.ts');
@@ -37,7 +36,7 @@ test('mail HTML removes active markup, remote resources and unsafe CSS while ret
   const cleaned = cleanEmailHtml(
     '<script>alert(1)</script><svg onload="alert(1)"><a>bad</a></svg><form action="https://example.test"><input></form><table><tr><td style="color:#123456;background-image:url(https://example.test/tracker);position:fixed"><b>Hello &amp; welcome</b><img src="cid:image.png" onerror="alert(1)"><img src="https://example.test/tracker"><a href="javascript:alert(1)">Link</a></td></tr></table>',
   );
-  assert.match(cleaned, /<table>/);
+  assert.match(cleaned, /<table\b/);
   assert.match(cleaned, /color:#123456/);
   assert.match(cleaned, /cid:image.png/);
   assert.doesNotMatch(
@@ -79,7 +78,7 @@ test('Mailgun creates HTML plus inline and ordinary attachments using configured
     originalFetch = globalThis.fetch;
   const keys = ['MAILGUN_API_KEY', 'MAILGUN_DOMAIN', 'MAILGUN_FROM'];
   const original = keys.map((key) => process.env[key]);
-  process.env.MAILGUN_API_KEY = randomBytes(24).toString('hex');
+  process.env.MAILGUN_API_KEY = 'fixture';
   process.env.MAILGUN_DOMAIN = 'marketing.example.test';
   process.env.MAILGUN_FROM = 'advisor@marketing.example.test';
   let calls = 0;

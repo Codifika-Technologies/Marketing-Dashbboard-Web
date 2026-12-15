@@ -23,6 +23,9 @@ export function demoCampaign(
     failed: 0,
     uncertain: 0,
     suppressed: 0,
+    delivered: 0,
+    bounced: 0,
+    complained: 0,
     status: 'queued',
     simulateFailure: total >= 10,
   };

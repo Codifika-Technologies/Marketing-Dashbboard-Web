@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { fileDataUrl, previewEmailHtml, type InlineImageSummary } from '@/lib/email-content';
+import { fileDataUrl, type InlineImageSummary } from '@/lib/email-content';
+import { renderEmailHtml } from '@/lib/email-layout';
 import styles from './EmailComposer.module.css';
 
 export default function EmailPreview({
@@ -47,7 +48,7 @@ export default function EmailPreview({
   );
   let content: string;
   try {
-    content = previewEmailHtml(html, sources);
+    content = renderEmailHtml(html, { sources });
   } catch {
     return (
       <p className={styles.error} role="alert">
@@ -56,7 +57,7 @@ export default function EmailPreview({
       </p>
     );
   }
-  const document = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><style>body{font:15px/1.6 Arial,sans-serif;color:#15232e;background:#fff;margin:20px;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}a{color:#10394f}</style></head><body>${content}</body></html>`;
+  const document = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><style>body{background:#fff;margin:0}a{color:#10394f}</style></head><body>${content}</body></html>`;
   return (
     <div className={styles.preview}>
       {error && <p role="alert">{error}</p>}

@@ -25,6 +25,7 @@ export function businessDatabase() {
  CREATE TABLE IF NOT EXISTS marketing_contact_profiles(contact_id TEXT PRIMARY KEY REFERENCES marketing_contacts(id),name TEXT NOT NULL,company TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS marketing_suppressions(email TEXT PRIMARY KEY,reason TEXT NOT NULL,created_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS marketing_campaigns(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,name TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS marketing_campaign_archives(campaign_id TEXT PRIMARY KEY REFERENCES marketing_campaigns(id),archived_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS marketing_attachments(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,name TEXT NOT NULL,size INTEGER NOT NULL,mime TEXT NOT NULL,sha256 TEXT NOT NULL,created_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS marketing_campaign_attachments(campaign_id TEXT NOT NULL REFERENCES marketing_campaigns(id),attachment_id TEXT NOT NULL REFERENCES marketing_attachments(id),position INTEGER NOT NULL,PRIMARY KEY(campaign_id,attachment_id));
  CREATE TABLE IF NOT EXISTS marketing_campaign_content(campaign_id TEXT PRIMARY KEY REFERENCES marketing_campaigns(id),html TEXT NOT NULL,inline_images TEXT NOT NULL);
@@ -32,6 +33,12 @@ export function businessDatabase() {
  CREATE TABLE IF NOT EXISTS marketing_recipients(id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES marketing_campaigns(id),contact_id TEXT NOT NULL REFERENCES marketing_contacts(id),email TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',token_hash TEXT UNIQUE NOT NULL,token TEXT NOT NULL,provider_id TEXT,last_error TEXT,UNIQUE(campaign_id,email));
  CREATE TABLE IF NOT EXISTS marketing_recipient_profiles(recipient_id TEXT PRIMARY KEY REFERENCES marketing_recipients(id),name TEXT NOT NULL,company TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS marketing_audit(id TEXT PRIMARY KEY,actor_id TEXT NOT NULL,action TEXT NOT NULL,record_id TEXT,created_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS marketing_send_attempts(recipient_id TEXT PRIMARY KEY REFERENCES marketing_recipients(id),owner_id TEXT NOT NULL,attempted_at INTEGER NOT NULL,state TEXT NOT NULL,provider_id TEXT);
+ CREATE INDEX IF NOT EXISTS marketing_attempt_time ON marketing_send_attempts(attempted_at);
+ CREATE INDEX IF NOT EXISTS marketing_attempt_owner ON marketing_send_attempts(owner_id,attempted_at);
+ CREATE TABLE IF NOT EXISTS marketing_delivery_hold(id INTEGER PRIMARY KEY CHECK(id=1),reason TEXT NOT NULL,created_at INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS marketing_recipient_delivery(recipient_id TEXT PRIMARY KEY REFERENCES marketing_recipients(id),state TEXT NOT NULL,updated_at INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS marketing_ses_events(id TEXT PRIMARY KEY,payload_hash TEXT NOT NULL,created_at INTEGER NOT NULL);
  `);
   return db;
 }
@@ -230,11 +237,14 @@ export function dashboard(actor: Actor) {
   }[];
   const campaigns = db
     .prepare(
-      `SELECT c.id,c.name,c.subject,c.body,c.status,c.created_at AS createdAt,c.owner_id AS ownerId,COUNT(r.id) AS total,
+      `SELECT c.id,c.name,c.subject,c.body,c.status,c.created_at AS createdAt,c.owner_id AS ownerId,a.archived_at AS archivedAt,COUNT(r.id) AS total,
        COALESCE(SUM(r.status='accepted'),0) AS accepted,COALESCE(SUM(r.status='pending'),0) AS pending,
        COALESCE(SUM(r.status='processing'),0) AS processing,COALESCE(SUM(r.status='failed'),0) AS failed,
-       COALESCE(SUM(r.status='unknown'),0) AS uncertain,COALESCE(SUM(r.status='suppressed'),0) AS suppressed
+       COALESCE(SUM(r.status='unknown'),0) AS uncertain,COALESCE(SUM(r.status='suppressed'),0) AS suppressed,
+       COALESCE(SUM(d.state='delivered'),0) AS delivered,COALESCE(SUM(d.state='bounced'),0) AS bounced,COALESCE(SUM(d.state='complained'),0) AS complained
        FROM marketing_campaigns c LEFT JOIN marketing_recipients r ON r.campaign_id=c.id
+       LEFT JOIN marketing_campaign_archives a ON a.campaign_id=c.id
+       LEFT JOIN marketing_recipient_delivery d ON d.recipient_id=r.id
        WHERE c.owner_id=? GROUP BY c.id ORDER BY c.created_at DESC LIMIT 100`,
     )
     .all(...own.args) as unknown as {
@@ -245,6 +255,7 @@ export function dashboard(actor: Actor) {
     status: string;
     createdAt: string;
     ownerId: string;
+    archivedAt?: string | null;
     total: number;
     accepted: number;
     pending: number;
@@ -252,6 +263,9 @@ export function dashboard(actor: Actor) {
     failed: number;
     uncertain: number;
     suppressed: number;
+    delivered: number;
+    bounced: number;
+    complained: number;
   }[];
   return {
     leads: list.map((row) => ({ ...row })),

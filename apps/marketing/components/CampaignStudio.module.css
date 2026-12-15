@@ -1,6 +1,9 @@
 .studio {
   --studio-accent: var(--blue);
   --studio-soft: #edf5fa;
+  --studio-success: #216047;
+  --studio-success-soft: #edf7f0;
+  --studio-danger: #882a24;
   display: grid;
   gap: 20px;
   min-width: 0;
@@ -358,14 +361,14 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   border-block: 1px solid var(--line);
-  margin: 22px 0;
-  padding: 16px 0;
+  margin: 20px 0;
+  padding: 14px 0;
   gap: 16px;
 }
 .metrics strong {
   display: block;
   color: var(--blue);
-  font-size: 30px;
+  font-size: 25px;
 }
 .metrics span {
   font-size: 11px;
@@ -374,19 +377,20 @@
 .recipients {
   padding: 0;
   list-style: none;
-  max-height: 330px;
+  max-height: 250px;
   overflow: auto;
   margin-bottom: 20px;
 }
 .recipients button {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px;
   width: 100%;
   text-align: left;
-  padding: 12px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: #fff;
+  background: var(--paper);
   margin-bottom: 8px;
   overflow-wrap: anywhere;
 }
@@ -396,6 +400,7 @@
 }
 .recipients strong {
   font-size: 13px;
+  min-width: 0;
 }
 .recipients small {
   margin-left: 6px;
@@ -404,6 +409,126 @@
 }
 .recipients span {
   font-size: 12px;
+  grid-column: 1;
+  min-width: 0;
+}
+.recipients svg {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  color: var(--blue);
+}
+.reviewCard > h2 {
+  margin-block: 8px;
+  font-size: clamp(21px, 2vw, 26px);
+  line-height: 1.25;
+}
+.reviewCard > p {
+  color: var(--muted);
+  line-height: 1.65;
+}
+.reviewBudget {
+  display: grid;
+  gap: 9px;
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--studio-soft);
+  border: 1px solid var(--line);
+}
+.reviewBudget > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.reviewBudget > div > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.reviewBudget strong {
+  color: var(--blue);
+  font-size: 20px;
+}
+.reviewBudget small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.reviewBudget summary {
+  width: fit-content;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding-block: 4px;
+}
+.reviewBudget details p {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.recipientHeading {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.recipientHeading h3 {
+  font-size: 14px;
+}
+.recipientHeading p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.sendConfirmation {
+  display: grid;
+  gap: 16px;
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 20px;
+}
+.sendSummary {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 9px;
+  background: var(--studio-success-soft);
+  color: var(--studio-success);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.sendSummary svg {
+  flex-shrink: 0;
+}
+.sendBlocker {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #efc6c2;
+  border-radius: 9px;
+  background: #fff0ef;
+  color: var(--studio-danger);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.sendBlocker svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.sendButton {
+  width: 100%;
+  min-height: 48px;
+  gap: 10px;
+}
+.sendNote {
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
 }
 @media (min-width: 1600px) {
   .designGrid {

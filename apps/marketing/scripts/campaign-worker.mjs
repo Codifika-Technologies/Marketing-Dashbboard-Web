@@ -1,9 +1,11 @@
 import './register-ts.mjs';
 // The resolver must be registered before loading the TypeScript dependency graph.
 try {
-  const { mailgunConfiguration } = await import('../lib/mailgun.ts');
-  if (!mailgunConfiguration().enabled) {
-    console.error('El proceso está detenido: Mailgun no está configurado y habilitado.');
+  const { deliveryConfiguration } = await import('../lib/email-delivery.ts');
+  if (!deliveryConfiguration().enabled) {
+    console.error(
+      'El proceso está detenido: el proveedor de correo no está configurado y habilitado.',
+    );
     process.exitCode = 1;
   } else {
     const { getAuth } = await import('../lib/auth.ts');
