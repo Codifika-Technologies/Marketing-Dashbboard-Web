@@ -3,6 +3,8 @@ import { useState, useEffect, type ReactNode } from 'react';
 import MetricValue from './MetricValue';
 import CampaignStudio from './CampaignStudio';
 import AccountDirectory from './AccountDirectory';
+import ProfileSettings from './ProfileSettings';
+import { defaultProfile, type ProfileDetails } from '@/lib/profile-types';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
@@ -27,6 +29,7 @@ import {
   RefreshCw,
   Layers,
   ContactRound,
+  ChevronRight,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { DashboardData, Lead } from '@/lib/business';
@@ -96,6 +99,7 @@ export default function Dashboard({
   providerReady,
   demo = false,
   initialView = 'overview',
+  initialProfile,
   demoControls,
   demoCampaigns,
   demoCampaignCount = 0,
@@ -105,11 +109,13 @@ export default function Dashboard({
   providerReady: boolean;
   demo?: boolean;
   initialView?: 'overview' | 'campaigns';
+  initialProfile?: ProfileDetails;
   demoControls?: ReactNode;
   demoCampaigns?: ReactNode;
   demoCampaignCount?: number;
 }) {
   const router = useRouter();
+  const [profile, setProfile] = useState(initialProfile || defaultProfile(actor.name));
   const availableNavigation =
     actor.role === 'admin' && !demo
       ? [...navigation, { id: 'accounts' as const, label: 'Usuarios', icon: Users }]
@@ -363,10 +369,18 @@ export default function Dashboard({
               <span>{demo ? 'Simulación · Datos ficticios' : 'Sesión y archivos privados'}</span>
             </p>
           </div>
-          <div className="profile">
-            <span className="avatar">{initials(actor.name)}</span>
-            <div>
-              <strong>{actor.name}</strong>
+          <button
+            type="button"
+            className="profile profile-trigger"
+            onClick={() => navigate('settings')}
+            aria-label="Configurar mi perfil"
+            aria-current={view === 'settings' ? 'page' : undefined}
+          >
+            <span className="avatar" data-avatar-tone={profile.avatarTone}>
+              {initials(profile.name)}
+            </span>
+            <span className="profile-copy">
+              <strong>{profile.name}</strong>
               <span>
                 {demo
                   ? 'Vista previa'
@@ -374,8 +388,9 @@ export default function Dashboard({
                     ? 'Administrador'
                     : 'Asesor comercial'}
               </span>
-            </div>
-          </div>
+            </span>
+            <ChevronRight size={17} aria-hidden="true" />
+          </button>
           {demo ? (
             <a className="sidebar-login" href="/iniciar-sesion">
               Ir al acceso de asesores
@@ -406,14 +421,22 @@ export default function Dashboard({
           <div className="topbar-actions">
             <span className="connection-dot" />
             {demo ? 'Demostración' : 'Sesión privada'}
-            <span className="small-avatar">{initials(actor.name)}</span>
+            <button
+              type="button"
+              className="small-avatar profile-shortcut"
+              data-avatar-tone={profile.avatarTone}
+              aria-label="Abrir mi perfil"
+              onClick={() => navigate('settings')}
+            >
+              {initials(profile.name)}
+            </button>
           </div>
         </header>
         <main id="workspace-content" tabIndex={-1}>
           <div className="page-heading">
             <div>
               <span className="eyebrow">TU NEGOCIO, CONECTADO</span>
-              <h1>{view === 'overview' ? `Hola, ${actor.name.split(' ')[0]}.` : title}</h1>
+              <h1>{view === 'overview' ? `Hola, ${profile.name.split(' ')[0]}.` : title}</h1>
               <p>
                 {view === 'overview'
                   ? 'Una mirada clara a las oportunidades que estás construyendo.'
@@ -423,18 +446,13 @@ export default function Dashboard({
                         sales: 'Da seguimiento al valor de tus oportunidades.',
                         files: 'Documentos privados y contactos listos para revisar.',
                         campaigns: 'Prepara mensajes relevantes para tus contactos autorizados.',
-                        settings: 'El estado de tu espacio y sus conexiones.',
+                        settings: 'Personaliza tu perfil y administra la seguridad de tu cuenta.',
                         accounts: 'Registro, aprobación y actividad de acceso del equipo.',
                       } as Record<string, string>
                     )[view]}
               </p>
             </div>
             <div className="heading-actions">
-              {!demo && (
-                <a href="/vista-previa" className="button secondary">
-                  Ver demostración
-                </a>
-              )}
               {view === 'overview' ? (
                 <span className="date-label">
                   <CalendarDays size={17} aria-hidden="true" />
@@ -874,6 +892,7 @@ export default function Dashboard({
                 demoCampaigns
               ) : (
                 <CampaignStudio
+                  defaultSignature={profile.signature}
                   contacts={ownContacts}
                   campaigns={data.campaigns}
                   providerReady={providerReady}
@@ -882,35 +901,17 @@ export default function Dashboard({
                 />
               ))}
             {view === 'settings' && (
-              <div className="settings-grid">
-                <section className="panel form-panel">
-                  <h2>Tu cuenta</h2>
-                  <button className="button secondary" onClick={() => navigate('campaigns')}>
-                    Abrir envíos masivos
-                  </button>
-                  <dl className="definition-list">
-                    <div>
-                      <dt>Perfil</dt>
-                      <dd>{actor.name}</dd>
-                    </div>
-                    <div>
-                      <dt>Correo</dt>
-                      <dd>{actor.email || 'Demostración sin cuenta'}</dd>
-                    </div>
-                    <div>
-                      <dt>Rol</dt>
-                      <dd>{actor.role === 'admin' ? 'Administrador' : 'Asesor'}</dd>
-                    </div>
-                    <div>
-                      <dt>Alcance</dt>
-                      <dd>Leads asignados, archivos y campañas de tu perfil</dd>
-                    </div>
-                  </dl>
-                  <p className="footnote">
-                    El administrador gestiona el acceso mediante la lista privada de correos
-                    autorizados. No se admite registro público de asesores.
-                  </p>
-                </section>
+              <>
+                <ProfileSettings
+                  initial={profile}
+                  email={actor.email}
+                  role={actor.role}
+                  demo={demo}
+                  onSaved={(next) => {
+                    setProfile(next);
+                    router.refresh();
+                  }}
+                />
                 <section className="panel form-panel">
                   <h2>Conexiones</h2>
                   <dl className="definition-list">
@@ -943,7 +944,7 @@ export default function Dashboard({
                     </div>
                   </dl>
                 </section>
-              </div>
+              </>
             )}
           </div>
           <footer className="workspace-footer">

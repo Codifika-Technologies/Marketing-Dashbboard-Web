@@ -15,7 +15,6 @@ import {
 import { selectAttachments, campaignAttachments, deliveryAttachments } from './attachments';
 import { cleanEmailHtml, emailContentIds, emailText, validContentId } from './email-content';
 import { personalize, missingPersonalization, type RecipientProfile } from './personalization';
-import { isCampaignConfirmation } from './campaign-confirmation';
 import {
   deliveryBudget,
   deliveryPolicy,
@@ -294,12 +293,10 @@ export function enqueueCampaign(actor: Actor, input: Record<string, unknown>) {
     );
   if (
     input.revision !== preview.revision ||
-    !isCampaignConfirmation(input.confirmation, preview.recipients.length)
+    input.publish !== true ||
+    input.recipientCount !== preview.recipients.length
   )
-    throw new HttpError(
-      409,
-      'Revisa la vista previa actual y confirma el número de destinatarios.',
-    );
+    throw new HttpError(409, 'Revisa la vista previa actual y pulsa Publicar y enviar campaña.');
   const db = businessDatabase();
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -343,6 +340,10 @@ export function controlCampaign(actor: Actor, input: Record<string, unknown>) {
   try {
     const campaign = owned(actor, 'marketing_campaigns', id) as Campaign | undefined;
     if (!campaign) throw new HttpError(404, 'Campaña no encontrada.');
+    if (
+      db.prepare('SELECT campaign_id FROM marketing_campaign_archives WHERE campaign_id=?').get(id)
+    )
+      throw new HttpError(409, 'Restaura la campaña archivada antes de cambiar sus envíos.');
     let status: string;
     if (control === 'pause') {
       if (!['queued', 'sending', 'paused'].includes(campaign.status))

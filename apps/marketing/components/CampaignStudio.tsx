@@ -33,7 +33,6 @@ import {
 } from '@/lib/email-content';
 import { missingPersonalization, personalize, type RecipientProfile } from '@/lib/personalization';
 import { campaignStatusLabel } from '@/lib/campaign-status';
-import { isCampaignConfirmation } from '@/lib/campaign-confirmation';
 import { uploadCampaignFiles, discardUploads } from '@/lib/attachment-upload';
 import {
   validateAttachment,
@@ -86,7 +85,9 @@ function combine(message: EmailMessage, signature: EmailMessage, signaturePdf: F
   const html =
     (message.html || textEmailHtml(message.body)) +
     (signature.body || signature.html
-      ? '<hr>' + (signature.html || textEmailHtml(signature.body))
+      ? '<hr><div data-email-section="signature">' +
+        (signature.html || textEmailHtml(signature.body)) +
+        '</div>'
       : '') +
     (signaturePdf ? textEmailHtml(`Firma adjunta: ${signaturePdf.name}`) : '');
   return { html, body: emailText(html), images: [...message.images, ...signature.images] };
@@ -98,6 +99,7 @@ export default function CampaignStudio({
   providerReady,
   refresh,
   seed = '',
+  defaultSignature = '',
   demo = false,
   onSimulate,
   onControl,
@@ -107,6 +109,7 @@ export default function CampaignStudio({
   providerReady: boolean;
   refresh?: () => Promise<DashboardData>;
   seed?: string;
+  defaultSignature?: string;
   demo?: boolean;
   onSimulate?: (value: StudioSimulation) => void;
   onControl?: (id: string, action: 'pause' | 'resume' | 'retry') => void;
@@ -114,6 +117,11 @@ export default function CampaignStudio({
   const [step, setStep] = useState(0),
     [tab, setTab] = useState('paste'),
     [history, setHistory] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const visibleCampaigns = campaigns.filter(
+    (campaign) => Boolean(campaign.archivedAt) === showArchived,
+  );
+  const archivedCount = campaigns.filter((campaign) => campaign.archivedAt).length;
   const [contacts, setContacts] = useState<Contact[]>([]),
     [paste, setPaste] = useState(seed),
     [notice, setNotice] = useState(''),
@@ -125,13 +133,16 @@ export default function CampaignStudio({
   const [name, setName] = useState(''),
     [subject, setSubject] = useState('');
   const [message, setMessage] = useState(emptyEmailMessage),
-    [signature, setSignature] = useState(emptyEmailMessage);
+    [signature, setSignature] = useState<EmailMessage>(() => ({
+      body: defaultSignature,
+      html: defaultSignature ? textEmailHtml(defaultSignature) : '',
+      images: [],
+    }));
   const [files, setFiles] = useState<File[]>([]),
     [signaturePdf, setSignaturePdf] = useState<File | null>(null);
   const [recipientIndex, setRecipientIndex] = useState(0),
     [review, setReview] = useState<Review | null>(null),
-    [historical, setHistorical] = useState(false),
-    [confirmation, setConfirmation] = useState('');
+    [historical, setHistorical] = useState(false);
   const region = useRef<HTMLDivElement>(null),
     lastSeed = useRef(seed);
   const confirmed = !demo && !!review && review.campaign.status !== 'draft';
@@ -157,9 +168,7 @@ export default function CampaignStudio({
       missingPersonalization(template.subject + '\n' + template.body, contact).length ||
       personalize(template.subject, contact).length > 160,
   );
-  const confirmationId = useId();
-  const confirmationPhrase = `ENVIAR ${currentContacts.length}`;
-  const confirmationMatches = isCampaignConfirmation(confirmation, currentContacts.length);
+  const sendDescriptionId = useId();
   const sendBlocker = !currentContacts.length
     ? 'No hay destinatarios elegibles. Revisa la autorización y las bajas en Contactos.'
     : incomplete.length
@@ -173,10 +182,9 @@ export default function CampaignStudio({
             : !demo && !review?.ready
               ? 'El envío no está disponible para tu cuenta. Revisa el remitente autorizado y la conexión del servicio.'
               : null;
-  const canSend = !sendBlocker && (demo || confirmationMatches);
+  const canSend = !sendBlocker;
   function update() {
     setReview(null);
-    setConfirmation('');
     setError('');
   }
   function go(next: number) {
@@ -373,7 +381,9 @@ export default function CampaignStudio({
             setHistory(!history);
           }}
         >
-          {history ? 'Volver al editor' : `Campañas guardadas (${campaigns.length})`}
+          {history
+            ? 'Volver al editor'
+            : `Campañas guardadas (${campaigns.length - archivedCount})`}
         </button>
       </div>
       {demo ? (
@@ -400,9 +410,39 @@ export default function CampaignStudio({
         <>
           <section className={styles.card}>
             <h2>Borradores y campañas</h2>
-            {campaigns.length ? (
+            {!demo && (
+              <>
+                <div
+                  className="campaign-history-filters"
+                  role="group"
+                  aria-label="Mostrar campañas"
+                >
+                  <button
+                    type="button"
+                    className="button secondary"
+                    aria-pressed={!showArchived}
+                    onClick={() => setShowArchived(false)}
+                  >
+                    Sin archivar ({campaigns.length - archivedCount})
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    aria-pressed={showArchived}
+                    onClick={() => setShowArchived(true)}
+                  >
+                    Archivadas ({archivedCount})
+                  </button>
+                </div>
+                <p>
+                  Archiva las campañas para quitarlas de esta vista o elimina los borradores que ya
+                  no necesites.
+                </p>
+              </>
+            )}
+            {visibleCampaigns.length ? (
               <ul className={styles.history}>
-                {campaigns.map((campaign) => (
+                {visibleCampaigns.map((campaign) => (
                   <li key={campaign.id}>
                     <div>
                       <strong>{campaign.name}</strong>
@@ -437,14 +477,44 @@ export default function CampaignStudio({
                 ))}
               </ul>
             ) : (
-              <p>Todavía no has guardado una campaña.</p>
+              <p>
+                {showArchived
+                  ? 'No tienes campañas archivadas.'
+                  : 'Todavía no has guardado una campaña sin archivar.'}
+              </p>
             )}
           </section>
           <CampaignProgress
-            campaigns={campaigns}
+            campaigns={visibleCampaigns}
+            archived={showArchived}
             demo={demo}
             busy={busy}
             canResume={providerReady}
+            onManage={
+              demo
+                ? undefined
+                : async (id, control) => {
+                    let succeeded = false;
+                    await run(async () => {
+                      await request({ action: 'campaign.manage', id, control, confirmed: true });
+                      await refresh!();
+                      if (review?.campaign.id === id) {
+                        setReview(null);
+                        setHistorical(false);
+                        setStep(0);
+                      }
+                      setNotice(
+                        control === 'deleteDraft'
+                          ? 'Borrador eliminado. Tus contactos y archivos se conservan.'
+                          : control === 'archive'
+                            ? 'Campaña archivada. Puedes restaurarla desde Archivadas.'
+                            : 'Campaña restaurada. No se han reanudado ni repetido envíos.',
+                      );
+                      succeeded = true;
+                    });
+                    return succeeded;
+                  }
+            }
             onControl={
               demo
                 ? onControl
@@ -924,6 +994,7 @@ export default function CampaignStudio({
                         <MessageComposer
                           disabled={busy || checking}
                           label="Firma"
+                          section="signature"
                           required={false}
                           variables
                           value={signature}
@@ -1073,63 +1144,31 @@ export default function CampaignStudio({
                       ) : (
                         <div className={styles.sendConfirmation}>
                           {sendBlocker && (
-                            <p className={styles.sendBlocker} role="status">
+                            <p id={sendDescriptionId} className={styles.sendBlocker} role="status">
                               <CircleAlert size={18} aria-hidden="true" />
                               <span>{sendBlocker}</span>
                             </p>
                           )}
-                          {!demo && (
-                            <div className={styles.confirmationField}>
-                              <label htmlFor={confirmationId}>
-                                Para confirmar escribe <code>{confirmationPhrase}</code>
-                              </label>
-                              <p id={`${confirmationId}-help`}>
-                                Puedes usar mayúsculas o minúsculas.
-                              </p>
-                              <div
-                                className={styles.confirmationInput}
-                                data-confirmed={confirmationMatches || undefined}
-                              >
-                                <input
-                                  id={confirmationId}
-                                  value={confirmation}
-                                  placeholder={confirmationPhrase}
-                                  onChange={(event) => setConfirmation(event.target.value)}
-                                  autoComplete="off"
-                                  autoCapitalize="characters"
-                                  autoCorrect="off"
-                                  spellCheck={false}
-                                  maxLength={64}
-                                  aria-describedby={`${confirmationId}-help ${confirmationId}-status`}
-                                  aria-invalid={!!confirmation.trim() && !confirmationMatches}
-                                  disabled={!!sendBlocker}
-                                />
-                                {confirmationMatches && (
-                                  <CircleCheck size={20} aria-hidden="true" />
-                                )}
-                              </div>
-                              <p
-                                id={`${confirmationId}-status`}
-                                className={styles.confirmationStatus}
-                                data-confirmed={(confirmationMatches && !sendBlocker) || undefined}
-                                role="status"
-                                aria-atomic="true"
-                              >
-                                {sendBlocker
-                                  ? 'Resuelve la indicación anterior para habilitar el envío.'
-                                  : confirmationMatches
-                                    ? 'Confirmación correcta. Ya puedes enviar la campaña.'
-                                    : confirmation.trim()
-                                      ? `El texto no coincide. Escribe ${confirmationPhrase}.`
-                                      : `Falta tu confirmación: escribe ${confirmationPhrase}.`}
-                              </p>
-                            </div>
+                          {!demo && !sendBlocker && (
+                            <p id={sendDescriptionId} className={styles.sendSummary}>
+                              <CircleCheck size={20} aria-hidden="true" />
+                              <span>
+                                Al publicar se enviará un correo individual a{' '}
+                                <strong>
+                                  {currentContacts.length === 1
+                                    ? '1 destinatario revisado'
+                                    : `los ${currentContacts.length} destinatarios revisados`}
+                                </strong>
+                                .
+                              </span>
+                            </p>
                           )}
                           <button
                             type="button"
                             className={`button primary ${styles.sendButton}`}
                             disabled={!canSend || busy}
-                            aria-describedby={!demo ? `${confirmationId}-status` : undefined}
+                            aria-describedby={!demo || sendBlocker ? sendDescriptionId : undefined}
+                            aria-busy={busy}
                             onClick={() =>
                               void run(async () => {
                                 if (demo) {
@@ -1157,12 +1196,13 @@ export default function CampaignStudio({
                                     id: review!.campaign.id,
                                     contactIds: review!.recipients.map((contact) => contact.id),
                                     revision: review!.revision,
-                                    confirmation,
+                                    publish: true,
+                                    recipientCount: review!.recipients.length,
                                   });
                                   await refresh!();
                                   setReview(null);
                                   setHistory(true);
-                                  setNotice('Campaña puesta en cola.');
+                                  setNotice('Campaña publicada y puesta en cola.');
                                 }
                               })
                             }
@@ -1171,8 +1211,8 @@ export default function CampaignStudio({
                             {demo
                               ? `Simular envío de ${currentContacts.length} ${currentContacts.length === 1 ? 'correo' : 'correos'}`
                               : busy
-                                ? 'Preparando el envío…'
-                                : `Enviar ${currentContacts.length} ${currentContacts.length === 1 ? 'correo' : 'correos'}`}
+                                ? 'Publicando campaña…'
+                                : 'Publicar y enviar campaña'}
                           </button>
                           {!demo && !sendBlocker && (
                             <p className={styles.sendNote}>

@@ -72,7 +72,8 @@ function enqueue(actor, campaign) {
   enqueueCampaign(actor, {
     id: campaign.id,
     revision: preview.revision,
-    confirmation: `ENVIAR ${preview.recipients.length}`,
+    publish: true,
+    recipientCount: preview.recipients.length,
   });
   return preview;
 }

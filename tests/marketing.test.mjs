@@ -413,11 +413,26 @@ test('campaigns require permission, preview confirmation and provider activation
   process.env.MAILGUN_WEBHOOK_SIGNING_KEY = randomBytes(32).toString('hex');
   const preview = previewCampaign(one, campaign.id);
   assert.throws(() =>
-    enqueueCampaign(one, { id: campaign.id, revision: preview.revision, confirmation: 'ENVIAR 2' }),
+    enqueueCampaign(one, {
+      id: campaign.id,
+      revision: preview.revision,
+      publish: true,
+      recipientCount: 2,
+    }),
   );
-  enqueueCampaign(one, { id: campaign.id, revision: preview.revision, confirmation: 'ENVIAR 1' });
+  enqueueCampaign(one, {
+    id: campaign.id,
+    revision: preview.revision,
+    publish: true,
+    recipientCount: 1,
+  });
   assert.throws(() =>
-    enqueueCampaign(one, { id: campaign.id, revision: preview.revision, confirmation: 'ENVIAR 1' }),
+    enqueueCampaign(one, {
+      id: campaign.id,
+      revision: preview.revision,
+      publish: true,
+      recipientCount: 1,
+    }),
   );
   const originalFetch = globalThis.fetch;
   let calls = 0;
@@ -478,7 +493,7 @@ test('campaigns require permission, preview confirmation and provider activation
       body: 'Contenido de prueba para verificar respuesta incierta.',
     });
     const v = previewCampaign(one, next.id);
-    enqueueCampaign(one, { id: next.id, revision: v.revision, confirmation: 'ENVIAR 1' });
+    enqueueCampaign(one, { id: next.id, revision: v.revision, publish: true, recipientCount: 1 });
     globalThis.fetch = async () => {
       calls++;
       throw new Error('network timeout fixture');
@@ -548,7 +563,12 @@ test('a modified private attachment stops the worker before contacting Mailgun',
   };
   try {
     const preview = previewCampaign(two, campaign.id);
-    enqueueCampaign(two, { id: campaign.id, revision: preview.revision, confirmation: 'ENVIAR 1' });
+    enqueueCampaign(two, {
+      id: campaign.id,
+      revision: preview.revision,
+      publish: true,
+      recipientCount: 1,
+    });
     writeFileSync(
       path.join(process.env.MARKETING_DATA_DIR, 'attachments', document.id),
       Buffer.from('tampered'),
@@ -668,7 +688,8 @@ test('rich campaign content preserves private image ownership, separates PDF and
           id: campaign.id,
           contactIds: [contact.id],
           revision: preview.revision,
-          confirmation: 'ENVIAR 1',
+          publish: true,
+          recipientCount: 1,
         }),
       (error) => error.status === 409,
     );
@@ -676,7 +697,8 @@ test('rich campaign content preserves private image ownership, separates PDF and
       id: campaign.id,
       contactIds: [contact.id],
       revision: fresh.revision,
-      confirmation: 'ENVIAR 1',
+      publish: true,
+      recipientCount: 1,
     });
     await processCampaignBatch();
     assert.equal(calls, 1);
@@ -732,7 +754,8 @@ test('personalized campaigns bind reviewed profiles and snapshot each recipient 
           id: campaign.id,
           contactIds: [contact.id],
           revision: incomplete.revision,
-          confirmation: 'ENVIAR 1',
+          publish: true,
+          recipientCount: 1,
         }),
       (error) => error.status === 400,
     );
@@ -752,7 +775,8 @@ test('personalized campaigns bind reviewed profiles and snapshot each recipient 
           id: campaign.id,
           contactIds: [contact.id],
           revision: incomplete.revision,
-          confirmation: 'ENVIAR 1',
+          publish: true,
+          recipientCount: 1,
         }),
       (error) => error.status === 409,
     );
@@ -760,7 +784,8 @@ test('personalized campaigns bind reviewed profiles and snapshot each recipient 
       id: campaign.id,
       contactIds: [contact.id],
       revision: reviewed.revision,
-      confirmation: 'ENVIAR 1',
+      publish: true,
+      recipientCount: 1,
     });
     importContacts(two, {
       contacts: [{ email: contact.email, name: 'Cambio posterior', company: 'Otra empresa' }],

@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { authDatabase, privateDirectory } from './storage';
+import { readProfile } from './profile';
 import {
   pendingRegistration,
   recordAccountLogin,
@@ -189,5 +190,7 @@ export async function getActor(headers: Headers): Promise<Actor | null> {
   ).api.getSession({ headers, query: { disableCookieCache: true } });
   if (!session) return null;
   const advisor = resolveAccount(session.user, advisors());
-  return advisor ? { ...advisor, userId: session.user.id } : null;
+  if (!advisor) return null;
+  const actor = { ...advisor, userId: session.user.id };
+  return { ...actor, name: readProfile(actor).name };
 }

@@ -25,6 +25,7 @@ export function businessDatabase() {
  CREATE TABLE IF NOT EXISTS marketing_contact_profiles(contact_id TEXT PRIMARY KEY REFERENCES marketing_contacts(id),name TEXT NOT NULL,company TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS marketing_suppressions(email TEXT PRIMARY KEY,reason TEXT NOT NULL,created_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS marketing_campaigns(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,name TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS marketing_campaign_archives(campaign_id TEXT PRIMARY KEY REFERENCES marketing_campaigns(id),archived_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS marketing_attachments(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,name TEXT NOT NULL,size INTEGER NOT NULL,mime TEXT NOT NULL,sha256 TEXT NOT NULL,created_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS marketing_campaign_attachments(campaign_id TEXT NOT NULL REFERENCES marketing_campaigns(id),attachment_id TEXT NOT NULL REFERENCES marketing_attachments(id),position INTEGER NOT NULL,PRIMARY KEY(campaign_id,attachment_id));
  CREATE TABLE IF NOT EXISTS marketing_campaign_content(campaign_id TEXT PRIMARY KEY REFERENCES marketing_campaigns(id),html TEXT NOT NULL,inline_images TEXT NOT NULL);
@@ -236,12 +237,13 @@ export function dashboard(actor: Actor) {
   }[];
   const campaigns = db
     .prepare(
-      `SELECT c.id,c.name,c.subject,c.body,c.status,c.created_at AS createdAt,c.owner_id AS ownerId,COUNT(r.id) AS total,
+      `SELECT c.id,c.name,c.subject,c.body,c.status,c.created_at AS createdAt,c.owner_id AS ownerId,a.archived_at AS archivedAt,COUNT(r.id) AS total,
        COALESCE(SUM(r.status='accepted'),0) AS accepted,COALESCE(SUM(r.status='pending'),0) AS pending,
        COALESCE(SUM(r.status='processing'),0) AS processing,COALESCE(SUM(r.status='failed'),0) AS failed,
        COALESCE(SUM(r.status='unknown'),0) AS uncertain,COALESCE(SUM(r.status='suppressed'),0) AS suppressed,
        COALESCE(SUM(d.state='delivered'),0) AS delivered,COALESCE(SUM(d.state='bounced'),0) AS bounced,COALESCE(SUM(d.state='complained'),0) AS complained
        FROM marketing_campaigns c LEFT JOIN marketing_recipients r ON r.campaign_id=c.id
+       LEFT JOIN marketing_campaign_archives a ON a.campaign_id=c.id
        LEFT JOIN marketing_recipient_delivery d ON d.recipient_id=r.id
        WHERE c.owner_id=? GROUP BY c.id ORDER BY c.created_at DESC LIMIT 100`,
     )
@@ -253,6 +255,7 @@ export function dashboard(actor: Actor) {
     status: string;
     createdAt: string;
     ownerId: string;
+    archivedAt?: string | null;
     total: number;
     accepted: number;
     pending: number;

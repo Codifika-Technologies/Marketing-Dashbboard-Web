@@ -25,8 +25,16 @@ for (const file of files) {
   )
     findings.push({ file, reason: 'Private runtime file must not be committed' });
   if (!/\.(?:[cm]?[jt]sx?|json|css|svg|md|ya?ml|example|eml)$/.test(file)) continue;
+  let source;
+  try {
+    source = await readFile(file, 'utf8');
+  } catch (error) {
+    // The working tree can intentionally remove a file still present in the Git index.
+    if (error.code === 'ENOENT') continue;
+    throw error;
+  }
   scanned++;
-  const lines = (await readFile(file, 'utf8')).split('\n');
+  const lines = source.split('\n');
   lines.forEach((line, index) => {
     if (secret.test(line))
       findings.push({ file, line: index + 1, reason: 'Potential secret; value redacted' });

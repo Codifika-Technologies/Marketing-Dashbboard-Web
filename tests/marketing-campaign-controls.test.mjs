@@ -127,7 +127,8 @@ function campaign(actor = one, count = 1, queue = true) {
     enqueueCampaign(actor, {
       id: result.id,
       revision: review.revision,
-      confirmation: `ENVIAR ${count}`,
+      publish: true,
+      recipientCount: count,
     });
   }
   return { ...result, contacts, contactIds };

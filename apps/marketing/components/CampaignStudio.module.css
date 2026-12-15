@@ -489,64 +489,19 @@
   margin-top: 4px;
   padding-top: 20px;
 }
-.confirmationField {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-.confirmationField label {
-  display: block;
-  font-size: 13px;
-  line-height: 1.7;
-}
-.confirmationField code {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--studio-soft);
-  color: var(--blue);
-  font-size: 13px;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-}
-.confirmationField > p {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.55;
-}
-.confirmationInput {
-  position: relative;
-  min-width: 0;
-}
-.confirmationInput input {
-  min-height: 50px;
-  padding: 12px 44px 12px 14px;
-  font-size: 16px;
-}
-.confirmationInput input::placeholder {
-  font-size: 14px;
-  color: var(--muted);
-}
-.confirmationInput input[aria-invalid='true'] {
-  border-color: var(--studio-danger);
-}
-.confirmationInput[data-confirmed] input {
-  border-color: var(--studio-success);
+.sendSummary {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 9px;
   background: var(--studio-success-soft);
-}
-.confirmationInput > svg {
-  position: absolute;
-  inset-inline-end: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
   color: var(--studio-success);
+  font-size: 12px;
+  line-height: 1.6;
 }
-.confirmationStatus {
-  min-height: 2.9em;
-}
-.confirmationStatus[data-confirmed] {
-  color: var(--studio-success);
+.sendSummary svg {
+  flex-shrink: 0;
 }
 .sendBlocker {
   display: flex;

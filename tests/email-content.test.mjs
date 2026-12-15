@@ -36,7 +36,7 @@ test('mail HTML removes active markup, remote resources and unsafe CSS while ret
   const cleaned = cleanEmailHtml(
     '<script>alert(1)</script><svg onload="alert(1)"><a>bad</a></svg><form action="https://example.test"><input></form><table><tr><td style="color:#123456;background-image:url(https://example.test/tracker);position:fixed"><b>Hello &amp; welcome</b><img src="cid:image.png" onerror="alert(1)"><img src="https://example.test/tracker"><a href="javascript:alert(1)">Link</a></td></tr></table>',
   );
-  assert.match(cleaned, /<table>/);
+  assert.match(cleaned, /<table\b/);
   assert.match(cleaned, /color:#123456/);
   assert.match(cleaned, /cid:image.png/);
   assert.doesNotMatch(

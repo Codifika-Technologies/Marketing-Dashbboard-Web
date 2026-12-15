@@ -1,5 +1,7 @@
 'use client';
-import { Mail, Pause, Play, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Archive, ArchiveRestore, Mail, Pause, Play, RotateCcw, Trash2 } from 'lucide-react';
+import type { CampaignManagementAction } from '@/lib/campaign-management';
 import type { DashboardData } from '@/lib/business';
 import { campaignStatusLabel } from '@/lib/campaign-status';
 import { AttachmentList } from './CampaignAttachments';
@@ -10,13 +12,27 @@ export default function CampaignProgress({
   onControl,
   busy = false,
   canResume = true,
+  onManage,
+  archived = false,
 }: {
   campaigns: CampaignRecord[];
   demo?: boolean;
   onControl?: (id: string, action: 'pause' | 'resume' | 'retry') => void;
   busy?: boolean;
   canResume?: boolean;
+  onManage?: (id: string, action: CampaignManagementAction) => Promise<boolean>;
+  archived?: boolean;
 }) {
+  const [confirmation, setConfirmation] = useState<{
+    id: string;
+    action: CampaignManagementAction;
+  } | null>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const initiator = useRef<HTMLButtonElement | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (confirmation) confirmButton.current?.focus();
+  }, [confirmation]);
   const visible = campaigns;
   return (
     <section
@@ -26,7 +42,13 @@ export default function CampaignProgress({
     >
       <div className="panel-heading">
         <div>
-          <h2>{demo ? 'Así avanzan las campañas' : 'Progreso de campañas'}</h2>
+          <h2 ref={heading} tabIndex={-1}>
+            {demo
+              ? 'Así avanzan las campañas'
+              : archived
+                ? 'Campañas archivadas'
+                : 'Progreso de campañas'}
+          </h2>
           <p>
             {demo
               ? 'Resultados ficticios · Ningún correo sale de esta demostración.'
@@ -120,9 +142,9 @@ export default function CampaignProgress({
                     )}
                   </>
                 )}
-                {onControl && (
+                {(onControl || onManage) && (
                   <div className="campaign-controls">
-                    {['sending', 'queued'].includes(c.status) && (
+                    {onControl && !c.archivedAt && ['sending', 'queued'].includes(c.status) && (
                       <button
                         type="button"
                         className="text-button"
@@ -133,7 +155,7 @@ export default function CampaignProgress({
                         Pausar<span className="sr-only"> {c.name}</span>
                       </button>
                     )}
-                    {c.status === 'paused' && (
+                    {onControl && !c.archivedAt && c.status === 'paused' && (
                       <button
                         type="button"
                         className="text-button"
@@ -148,7 +170,7 @@ export default function CampaignProgress({
                         Continuar<span className="sr-only"> {c.name}</span>
                       </button>
                     )}
-                    {demo && c.failed > 0 && (
+                    {onControl && demo && c.failed > 0 && (
                       <button
                         type="button"
                         className="text-button"
@@ -159,13 +181,121 @@ export default function CampaignProgress({
                         Reintentar incidencia (demo)<span className="sr-only"> {c.name}</span>
                       </button>
                     )}
+                    {!demo && onManage && (
+                      <button
+                        type="button"
+                        className={`text-button ${c.status === 'draft' ? 'campaign-delete' : ''}`}
+                        disabled={
+                          busy ||
+                          (!c.archivedAt &&
+                            c.status !== 'draft' &&
+                            (!['completed', 'paused', 'needs_review'].includes(c.status) ||
+                              c.processing > 0))
+                        }
+                        onClick={(event) => {
+                          initiator.current = event.currentTarget;
+                          setConfirmation({
+                            id: c.id,
+                            action: c.archivedAt
+                              ? 'restore'
+                              : c.status === 'draft'
+                                ? 'deleteDraft'
+                                : 'archive',
+                          });
+                        }}
+                      >
+                        {c.archivedAt ? (
+                          <ArchiveRestore size={16} aria-hidden="true" />
+                        ) : c.status === 'draft' ? (
+                          <Trash2 size={16} aria-hidden="true" />
+                        ) : (
+                          <Archive size={16} aria-hidden="true" />
+                        )}
+                        {c.archivedAt
+                          ? 'Restaurar campaña'
+                          : c.status === 'draft'
+                            ? 'Eliminar borrador'
+                            : 'Archivar campaña'}
+                        <span className="sr-only"> {c.name}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!demo &&
+                  onManage &&
+                  !c.archivedAt &&
+                  (['sending', 'queued'].includes(c.status) || c.processing > 0) && (
+                    <p className="campaign-management-hint">
+                      Para archivarla, pausa el envío y espera a que terminen los correos en
+                      tránsito.
+                    </p>
+                  )}
+                {!demo && onManage && confirmation?.id === c.id && (
+                  <div
+                    className="campaign-management-confirmation"
+                    role="group"
+                    aria-labelledby={`campaign-manage-${c.id}`}
+                  >
+                    <h4 id={`campaign-manage-${c.id}`}>
+                      {confirmation.action === 'deleteDraft'
+                        ? '¿Eliminar este borrador?'
+                        : confirmation.action === 'archive'
+                          ? '¿Archivar esta campaña?'
+                          : '¿Restaurar esta campaña?'}
+                    </h4>
+                    <p>
+                      {confirmation.action === 'deleteDraft'
+                        ? 'El borrador dejará de estar disponible. Esta acción no se puede deshacer; tus contactos y archivos se conservan.'
+                        : confirmation.action === 'archive'
+                          ? 'La tarjeta se moverá a Archivadas. Se conserva el historial y podrás restaurarla. Los envíos pausados seguirán pausados.'
+                          : 'La tarjeta volverá a Sin archivar. Restaurarla no reanuda ni repite envíos.'}
+                    </p>
+                    <div className="campaign-controls">
+                      <button
+                        ref={confirmButton}
+                        type="button"
+                        disabled={busy}
+                        className={`button ${confirmation.action === 'deleteDraft' ? 'campaign-danger-button' : 'primary'}`}
+                        onClick={async () => {
+                          if (await onManage(c.id, confirmation.action)) {
+                            setConfirmation(null);
+                            requestAnimationFrame(() =>
+                              heading.current?.focus({ preventScroll: true }),
+                            );
+                          }
+                        }}
+                      >
+                        {busy
+                          ? 'Aplicando…'
+                          : confirmation.action === 'deleteDraft'
+                            ? 'Sí, eliminar borrador'
+                            : confirmation.action === 'archive'
+                              ? 'Sí, archivar campaña'
+                              : 'Sí, restaurar campaña'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="button secondary"
+                        onClick={() => {
+                          setConfirmation(null);
+                          initiator.current?.focus();
+                        }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
                   </div>
                 )}
               </article>
             );
           })
         ) : (
-          <p className="empty-state">Todavía no hay campañas para este perfil.</p>
+          <p className="empty-state">
+            {archived
+              ? 'No tienes campañas archivadas.'
+              : 'Todavía no hay campañas sin archivar para este perfil.'}
+          </p>
         )}
       </div>
     </section>

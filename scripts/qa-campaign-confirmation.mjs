@@ -11,7 +11,11 @@ import { spawn } from 'node:child_process';
 import '../apps/marketing/scripts/register-ts.mjs';
 
 const root = process.cwd();
-const output = path.join(root, 'docs/qa/campaign-confirmation');
+const imageMode = process.env.CODIFIKA_QA_EMAIL_IMAGES === 'true';
+const output = path.join(
+  root,
+  imageMode ? 'docs/qa/campaign-email-images-local' : 'docs/qa/campaign-publication-local',
+);
 const temporary = await mkdtemp(path.join(tmpdir(), 'codifika-confirmation-browser-'));
 await mkdir(output, { recursive: true });
 const probe = createServer();
@@ -83,6 +87,7 @@ const report = {
 let browser;
 let scenario = 'ready';
 let lastQueue;
+let releaseQueue;
 try {
   await expect
     .poll(
@@ -99,6 +104,25 @@ try {
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext();
   const page = await context.newPage();
+  const imageBuffers = imageMode
+    ? await page.evaluate(() =>
+        [
+          [2400, 1200, '#245d80', 'Mensaje ficticio de QA'],
+          [1600, 600, '#234856', 'Firma de prueba'],
+        ].map(([width, height, color, label]) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const drawing = canvas.getContext('2d');
+          drawing.fillStyle = color;
+          drawing.fillRect(0, 0, width, height);
+          drawing.fillStyle = '#fff';
+          drawing.font = `${Math.floor(width / 17)}px Arial`;
+          drawing.fillText(label, width / 15, height / 2);
+          return canvas.toDataURL('image/png').split(',')[1];
+        }),
+      )
+    : [];
   page.on('pageerror', (error) => report.errors.push(error.message));
   page.on('console', (message) => {
     if (message.type() !== 'error') return;
@@ -133,6 +157,9 @@ try {
       if (input.action === 'campaign.queue') {
         report.queuedRequestsIntercepted++;
         lastQueue = input;
+        await new Promise((resolve) => {
+          releaseQueue = resolve;
+        });
         return route.fulfill({ status: 200, contentType: 'application/json', body: '{"count":2}' });
       }
       if (input.action === 'campaign.preview') {
@@ -145,7 +172,12 @@ try {
           used: 0,
           remaining: 300,
           rate: 1,
-          reason: scenario === 'reputation' ? 'review' : null,
+          reason:
+            scenario === 'reputation'
+              ? 'review'
+              : scenario === 'configuration'
+                ? 'configuration'
+                : null,
           retryAt: null,
         };
         return route.fulfill({ response, json: data });
@@ -161,6 +193,7 @@ try {
   const prepare = async (mode = 'ready') => {
     scenario = mode;
     await page.goto(base + '/');
+    await expect(page.getByRole('link', { name: 'Ver demostración', exact: true })).toHaveCount(0);
     if (page.viewportSize().width <= 760)
       await page.getByRole('button', { name: 'Abrir menú', exact: true }).click();
     await page.getByRole('button', { name: 'Envíos masivos', exact: true }).click();
@@ -188,13 +221,34 @@ try {
     await page
       .getByLabel('Mensaje', { exact: true })
       .fill('Hola {{nombre}}, este es un mensaje ficticio de QA para {{empresa}}.');
+    if (imageMode) {
+      await page
+        .getByLabel('Insertar imagen en mensaje', { exact: true })
+        .setInputFiles({
+          name: 'body-fixture.png',
+          mimeType: 'image/png',
+          buffer: Buffer.from(imageBuffers[0], 'base64'),
+        });
+      await expect(page.getByRole('status').filter({ hasText: 'Preparando imagen' })).toHaveCount(
+        0,
+      );
+      await page
+        .getByLabel('Insertar imagen en firma', { exact: true })
+        .setInputFiles({
+          name: 'signature-fixture.png',
+          mimeType: 'image/png',
+          buffer: Buffer.from(imageBuffers[1], 'base64'),
+        });
+      await expect(page.getByRole('status').filter({ hasText: 'Preparando imagen' })).toHaveCount(
+        0,
+      );
+    }
     await page.getByRole('button', { name: 'Guardar y revisar borrador', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: 'Revisa y confirma el envío', exact: true }),
     ).toBeVisible();
   };
-  const input = () => page.getByLabel('Para confirmar escribe ENVIAR 2', { exact: true });
-  const send = () => page.getByRole('button', { name: 'Enviar 2 correos', exact: true });
+  const send = () => page.getByRole('button', { name: 'Publicar y enviar campaña', exact: true });
   const capture = async (name) => {
     await page.evaluate(() => document.fonts.ready);
     await page
@@ -203,6 +257,24 @@ try {
     await expect(
       page.frameLocator('iframe[title="Vista previa del contenido del correo"]').locator('body'),
     ).toContainText('Hola Persona uno');
+    if (imageMode) {
+      const images = page
+        .frameLocator('iframe[title="Vista previa del contenido del correo"]')
+        .locator('img');
+      await expect(images).toHaveCount(2);
+      await images.evaluateAll((elements) => Promise.all(elements.map((image) => image.decode())));
+      const widths = await images.evaluateAll((elements) =>
+        elements.map((image) => image.getBoundingClientRect().width),
+      );
+      assert.ok(widths[0] > 0 && widths[0] <= 560);
+      assert.ok(widths[1] > 0 && widths[1] <= 240);
+      assert.ok(
+        await page
+          .frameLocator('iframe[title="Vista previa del contenido del correo"]')
+          .locator('html')
+          .evaluate((element) => element.scrollWidth <= innerWidth),
+      );
+    }
     if (page.viewportSize().width <= 760)
       await page.screenshot({ path: path.join(output, `${name}-preview.png`) });
     await page.evaluate(() => {
@@ -225,34 +297,24 @@ try {
     assert.equal(results.violations.length, 0, name);
   };
   await prepare();
-  await expect(send()).toBeDisabled();
-  await expect(
-    page.getByText('Falta tu confirmación: escribe ENVIAR 2.', { exact: true }),
-  ).toBeVisible();
-  await input().fill('enviar 20');
-  await expect(send()).toBeDisabled();
-  await expect(input()).toHaveAttribute('aria-invalid', 'true');
-  await capture('wrong-count-1280');
+  await expect(send()).toBeEnabled();
+  await expect(page.getByLabel(/Para confirmar escribe/)).toHaveCount(0);
   for (const width of [360, 390, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 1000 });
-    await input().fill('enviar 2');
     await expect(send()).toBeEnabled();
-    await expect(input()).toHaveAttribute('aria-invalid', 'false');
     await expect(
-      page.getByText('Confirmación correcta. Ya puedes enviar la campaña.', { exact: true }),
+      page.getByText(
+        'Al publicar se enviará un correo individual a los 2 destinatarios revisados.',
+        { exact: true },
+      ),
     ).toBeVisible();
     await capture(`ready-${width}`);
     report.layouts.push(width);
   }
-  await input().fill('ENVIAR 1');
-  await expect(send()).toBeDisabled();
-  await input().fill('  EnViAr   2  ');
-  await expect(send()).toBeEnabled();
-  assert.equal(report.queuedRequestsIntercepted, 0, 'Typing alone never queues a campaign');
+  assert.equal(report.queuedRequestsIntercepted, 0, 'Reviewing alone never publishes a campaign');
   await page.setViewportSize({ width: 390, height: 1000 });
   await prepare('reputation');
   await expect(send()).toBeDisabled();
-  await expect(input()).toBeDisabled();
   await expect(
     page.getByText(
       'El envío está detenido por rebotes o quejas. Un administrador debe revisarlo.',
@@ -262,7 +324,6 @@ try {
   await capture('reputation-hold-390');
   await prepare('provider');
   await expect(send()).toBeDisabled();
-  await expect(input()).toBeDisabled();
   await expect(
     page.getByText(
       'El envío no está disponible para tu cuenta. Revisa el remitente autorizado y la conexión del servicio.',
@@ -270,20 +331,42 @@ try {
     ),
   ).toBeVisible();
   await capture('provider-blocked-390');
-  await prepare();
-  await input().fill('enviar 2');
-  await send().click();
+  await prepare('configuration');
+  await expect(send()).toBeDisabled();
   await expect(
-    page.getByRole('status').filter({ hasText: 'Campaña puesta en cola.' }),
+    page.getByText('Un administrador debe revisar la configuración del cupo antes de enviar.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await capture('configuration-blocked-390');
+  await prepare();
+  await page.getByRole('button', { name: 'Ver correo de Persona dos', exact: true }).click();
+  await expect(
+    page.frameLocator('iframe[title="Vista previa del contenido del correo"]').locator('body'),
+  ).toContainText('Hola Persona dos');
+  await send().click();
+  await expect.poll(() => report.queuedRequestsIntercepted).toBe(1);
+  const publishing = page.getByRole('button', { name: 'Publicando campaña…', exact: true });
+  await expect(publishing).toBeDisabled();
+  await publishing.evaluate((button) => button.click());
+  assert.equal(report.queuedRequestsIntercepted, 1);
+  releaseQueue();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Campaña publicada y puesta en cola.' }),
   ).toBeVisible();
   assert.equal(report.queuedRequestsIntercepted, 1);
-  assert.equal(lastQueue.confirmation, 'enviar 2');
+  assert.equal(lastQueue.publish, true);
+  assert.equal(lastQueue.recipientCount, 2);
+  assert.equal(new Set(lastQueue.contactIds).size, 2);
+  assert.ok(lastQueue.revision);
+  assert.equal('confirmation' in lastQueue, false);
   report.flows.push(
-    'Lowercase/mixed case and surrounding spaces enable explicit confirmation',
-    'Wrong counts and missing confirmations remain disabled',
-    'No automatic queueing while typing',
-    'Reputation and provider blockers are visible and remain enforced',
-    'Single explicit click creates one intercepted queue request; real worker is never started',
+    'Demo link removed from the authenticated dashboard',
+    'Publication button is ready without typing a challenge; reviewed count remains visible',
+    'No automatic publication while reviewing or changing the preview recipient',
+    'Reputation, provider and configuration blockers are visible and remain enforced',
+    'Explicit click submits all reviewed recipients, revision, count and publication intent',
+    'Busy button blocks repeated clicks; only one intercepted queue request; real worker never started',
   );
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.externalRequests, []);

@@ -5,37 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import '../apps/marketing/scripts/register-ts.mjs';
-import { isCampaignConfirmation } from '../apps/marketing/lib/campaign-confirmation.ts';
-
-test('confirmation tolerates case and spaces but preserves the exact count and action', () => {
-  for (const value of ['ENVIAR 2', 'enviar 2', 'Enviar 2', '  eNvIaR   2  ', '\tENVIAR\t2\n'])
-    assert.equal(isCampaignConfirmation(value, 2), true, value);
-  for (const value of [
-    '',
-    'ENVIAR',
-    'ENVIAR 1',
-    'ENVIAR 20',
-    'ENVIAR 02',
-    'ENVIAR2',
-    'ENVIAR 2 y 3',
-    'ENVIAR 2\nENVIAR 3',
-    'ENVIAR\n2',
-    'ENVIAR 2.0',
-    'ENVIAR +2',
-    'ENVIAR ２',
-    null,
-    undefined,
-    2,
-    { confirmation: 'ENVIAR 2' },
-  ])
-    assert.equal(isCampaignConfirmation(value, 2), false, String(value));
-  for (const count of [0, -1, 1.5, 501, NaN, Infinity])
-    assert.equal(isCampaignConfirmation(`ENVIAR ${count}`, count), false);
-  assert.equal(isCampaignConfirmation('ENVIAR 500', 500), true);
-  assert.equal(isCampaignConfirmation(' '.repeat(65) + 'ENVIAR 2', 2), false);
-});
-
-test('server accepts lowercase confirmation and rejects wrong counts, stale reviews and duplicates', async () => {
+test('explicit publication binds the full reviewed audience and rejects stale reviews and duplicates', async () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'codifika-confirmation-test-'));
   Object.assign(process.env, {
     MARKETING_DATA_DIR: path.join(directory, 'staff'),
@@ -82,25 +52,41 @@ test('server accepts lowercase confirmation and rejects wrong counts, stale revi
     contacts: [
       { email: 'one@example.test', name: 'Persona uno', company: 'Empresa ficticia' },
       { email: 'two@example.test', name: 'Persona dos', company: 'Empresa ficticia' },
+      { email: 'other@example.test', name: 'Fuera de la campaña', company: 'Empresa ficticia' },
     ],
     consent: true,
     source: 'Autorización ficticia de una prueba automatizada aislada',
   });
+  const db = businessDatabase();
+  const contactIds = db
+    .prepare('SELECT id FROM marketing_contacts WHERE email IN (?,?) ORDER BY email')
+    .all('one@example.test', 'two@example.test')
+    .map((contact) => contact.id);
   const campaign = createCampaign(actor, {
     name: 'QA confirmación',
     subject: 'Asunto ficticio',
     body: 'Prueba aislada: el worker no se inicia ni se envían correos.',
+    contactIds,
   });
   const preview = previewCampaign(actor, campaign.id);
   assert.equal(preview.recipients.length, 2);
-  const db = businessDatabase();
-  for (const value of ['enviar 1', 'enviar 20', 'ENVIAR 02', 'ENVIAR 2 extra']) {
+  for (const input of [
+    {},
+    { confirmation: 'ENVIAR 2' },
+    { publish: false, recipientCount: 2 },
+    { publish: 'true', recipientCount: 2 },
+    { publish: 1, recipientCount: 2 },
+    { publish: true },
+    { publish: true, recipientCount: 1 },
+    { publish: true, recipientCount: 20 },
+    { publish: true, recipientCount: '2' },
+  ]) {
     assert.throws(
       () =>
         enqueueCampaign(actor, {
           id: campaign.id,
           revision: preview.revision,
-          confirmation: value,
+          ...input,
         }),
       (error) => error.status === 409,
     );
@@ -114,7 +100,20 @@ test('server accepts lowercase confirmation and rejects wrong counts, stale revi
       enqueueCampaign(actor, {
         id: campaign.id,
         revision: 'stale-review',
-        confirmation: 'enviar 2',
+        publish: true,
+        recipientCount: 2,
+      }),
+    (error) => error.status === 409,
+  );
+  // Even a valid new count cannot replace the reviewed audience without a new review.
+  assert.throws(
+    () =>
+      enqueueCampaign(actor, {
+        id: campaign.id,
+        contactIds: [contactIds[0]],
+        revision: preview.revision,
+        publish: true,
+        recipientCount: 1,
       }),
     (error) => error.status === 409,
   );
@@ -122,9 +121,18 @@ test('server accepts lowercase confirmation and rejects wrong counts, stale revi
     enqueueCampaign(actor, {
       id: campaign.id,
       revision: preview.revision,
-      confirmation: '  enviar   2 ',
+      contactIds,
+      publish: true,
+      recipientCount: 2,
     }),
     { count: 2 },
+  );
+  assert.deepEqual(
+    db
+      .prepare('SELECT email FROM marketing_recipients WHERE campaign_id=? ORDER BY email')
+      .all(campaign.id)
+      .map((row) => row.email),
+    ['one@example.test', 'two@example.test'],
   );
   assert.equal(
     db
@@ -137,7 +145,8 @@ test('server accepts lowercase confirmation and rejects wrong counts, stale revi
       enqueueCampaign(actor, {
         id: campaign.id,
         revision: preview.revision,
-        confirmation: 'ENVIAR 2',
+        publish: true,
+        recipientCount: 2,
       }),
     (error) => error.status === 409,
   );

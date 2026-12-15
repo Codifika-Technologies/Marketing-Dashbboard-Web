@@ -6,6 +6,11 @@ export const emailContentLimits = {
   textLength: 20000,
   emlBytes: 15 * 1024 * 1024,
 } as const;
+export const emailLayoutLimits = {
+  messageWidth: 600,
+  imageWidth: 560,
+  signatureImageWidth: 240,
+} as const;
 export type InlineImageFile = { cid: string; file: File; src: string };
 export type InlineImageSummary = AttachmentSummary & { cid: string };
 export type EmailMessage = { body: string; html: string; images: InlineImageFile[] };
@@ -59,6 +64,7 @@ const policy: sanitizeHtml.IOptions = {
     '*': ['style', 'align', 'dir'],
     a: ['href', 'title', 'target', 'rel'],
     img: ['src', 'alt', 'width', 'height'],
+    div: ['data-email-section'],
     table: ['width', 'cellpadding', 'cellspacing', 'border', 'role'],
     td: ['width', 'height', 'colspan', 'rowspan', 'valign', 'bgcolor'],
     th: ['colspan', 'rowspan', 'scope'],
@@ -76,7 +82,7 @@ const policy: sanitizeHtml.IOptions = {
       'text-decoration': [/^(none|underline|line-through)$/],
       'line-height': [/^[\d.]{1,5}(?:px|em|%)?$/],
       width: [length],
-      height: [length],
+      height: [length, /^auto$/],
       'max-width': [length],
       'border-collapse': [/^(collapse|separate)$/],
       'margin-top': [length],
@@ -105,15 +111,74 @@ const policy: sanitizeHtml.IOptions = {
   ],
   exclusiveFilter: (frame) => frame.tag === 'img' && !frame.attribs.src,
 };
-export function cleanEmailHtml(value: string, cidMap?: ReadonlyMap<string, string>) {
+function boundedWidth(attributes: Record<string, string>, maximum: number) {
+  const widths = [attributes.width];
+  for (const match of (attributes.style || '').matchAll(
+    /(?:^|;)\s*(?:width|max-width)\s*:\s*(\d+(?:\.\d+)?)(?:px)?\s*(?:!important)?(?=;|$)/gi,
+  ))
+    widths.push(match[1]);
+  return Math.max(
+    1,
+    Math.floor(
+      Math.min(
+        maximum,
+        ...widths
+          .filter((width) => /^\d+(?:\.\d+)?$/.test(width || '') && Number(width) > 0)
+          .map(Number),
+      ),
+    ),
+  );
+}
+function responsiveAttributes(attributes: Record<string, string>, maximum: number, image = false) {
+  const width = boundedWidth(attributes, maximum);
+  const style = (attributes.style || '')
+    .split(';')
+    .filter((declaration) => !/^\s*(?:width|max-width|height|max-height)\s*:/i.test(declaration))
+    .filter(Boolean)
+    .join(';');
+  const rest = { ...attributes };
+  delete rest.height;
+  return {
+    ...rest,
+    width: String(width),
+    style: `${style ? style + ';' : ''}width:${width}px;max-width:100%${image ? ';height:auto' : ''}`,
+  };
+}
+export function cleanEmailHtml(
+  value: string,
+  cidMap?: ReadonlyMap<string, string>,
+  section: 'message' | 'signature' = 'message',
+) {
   if (new TextEncoder().encode(value).length > emailContentLimits.htmlBytes)
     throw new Error('El contenido HTML admite hasta 120 KB.');
-  return sanitizeHtml(value, {
+  const sections: boolean[] = [];
+  const cleaned = sanitizeHtml(value, {
     ...policy,
+    onOpenTag: (name, attributes) => {
+      sections.push(
+        section === 'signature' ||
+          sections.at(-1) === true ||
+          (name === 'div' && attributes['data-email-section'] === 'signature'),
+      );
+    },
+    onCloseTag: () => {
+      sections.pop();
+    },
     transformTags: {
       a: (tagName, attribs) => ({
         tagName,
         attribs: { ...attribs, target: '_blank', rel: 'noopener noreferrer' },
+      }),
+      div: (tagName, attribs) => {
+        const { 'data-email-section': marker, ...rest } = attribs;
+        return {
+          tagName,
+          attribs: { ...rest, ...(marker === 'signature' ? { 'data-email-section': marker } : {}) },
+        };
+      },
+      table: (tagName, attribs) => ({
+        tagName,
+        attribs: responsiveAttributes(attribs, emailLayoutLimits.imageWidth),
       }),
       img: (tagName, attribs) => {
         let cid = attribs.src?.match(/^cid:(.+)$/i)?.[1] || '';
@@ -126,7 +191,13 @@ export function cleanEmailHtml(value: string, cidMap?: ReadonlyMap<string, strin
         return {
           tagName,
           attribs: {
-            ...attribs,
+            ...responsiveAttributes(
+              attribs,
+              sections.at(-1)
+                ? emailLayoutLimits.signatureImageWidth
+                : emailLayoutLimits.imageWidth,
+              true,
+            ),
             alt: attribs.alt ?? 'Imagen del mensaje',
             src: validContentId(cid) ? `cid:${cid}` : '',
           },
@@ -134,6 +205,9 @@ export function cleanEmailHtml(value: string, cidMap?: ReadonlyMap<string, strin
       },
     },
   });
+  if (new TextEncoder().encode(cleaned).length > emailContentLimits.htmlBytes)
+    throw new Error('El contenido HTML admite hasta 120 KB.');
+  return cleaned;
 }
 export function emailText(html: string) {
   const text = sanitizeHtml(

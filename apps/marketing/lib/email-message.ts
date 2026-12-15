@@ -1,6 +1,7 @@
 import { validEmail } from './email';
 import { validateAttachment, validateAttachmentSet } from './attachment-policy';
-import { cleanEmailHtml, emailContentIds, escapeEmailText, validContentId } from './email-content';
+import { cleanEmailHtml, emailContentIds, validContentId } from './email-content';
+import { renderEmailHtml } from './email-layout';
 
 export type DeliveryMessage = {
   to: string;
@@ -45,7 +46,6 @@ export function prepareEmailMessage(message: DeliveryMessage) {
     if (!info.mime.startsWith('image/')) throw new Error('Invalid inline image type');
   }
   for (const file of attachments) validateAttachment(file.name, file.buffer, file.contentType);
-  if (html && message.unsubscribeUrl)
-    html += `<p>Codifika Technologies<br><a href="${escapeEmailText(message.unsubscribeUrl)}">Dejar de recibir estas comunicaciones</a></p>`;
+  if (html) html = renderEmailHtml(html, { unsubscribeUrl: message.unsubscribeUrl });
   return { html, images, attachments };
 }

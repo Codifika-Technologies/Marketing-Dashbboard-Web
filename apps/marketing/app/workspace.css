@@ -1,4 +1,57 @@
 /* Original glass surfaces and motion, visually inspired by the supplied clip. */
+[data-avatar-tone='blue'] {
+  background: #d4e6f1;
+  color: #244b69;
+}
+[data-avatar-tone='violet'] {
+  background: #e8e0f6;
+  color: #513b7d;
+}
+[data-avatar-tone='teal'] {
+  background: #d4ede7;
+  color: #20594d;
+}
+[data-avatar-tone='rose'] {
+  background: #f6dfe6;
+  color: #803c51;
+}
+.workspace .profile-trigger {
+  width: 100%;
+  min-height: 58px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
+  color: #c3d6e3;
+  padding: 9px 6px;
+}
+.workspace .profile-trigger:hover,
+.workspace .profile-trigger[aria-current] {
+  background: #d1f6ff14;
+  border-color: #93deed60;
+}
+.workspace .profile-copy {
+  min-width: 0;
+  flex: 1;
+}
+.workspace .profile-copy > span {
+  display: block;
+  color: #b7cbd8;
+  font-size: 13px;
+}
+.workspace .profile-trigger > svg {
+  flex-shrink: 0;
+}
+.workspace .profile-shortcut {
+  border: 1px solid #bad1e1;
+  min-width: 44px;
+  min-height: 44px;
+}
+.workspace .profile-trigger:focus-visible,
+.workspace .profile-shortcut:focus-visible {
+  outline: 3px solid #76d3ea;
+  outline-offset: 3px;
+}
 .workspace {
   --muted: #3c5268;
   position: relative;
@@ -447,6 +500,47 @@
   align-items: center;
   gap: 6px;
   text-align: left;
+}
+.workspace .campaign-delete {
+  color: #9a2e40;
+}
+.workspace .campaign-management-hint {
+  font-size: 12px;
+  margin-top: 10px;
+}
+.workspace .campaign-management-confirmation {
+  margin-top: 16px;
+  padding: 18px;
+  border: 1px solid #bbd0df;
+  background: #f3f8fb;
+  border-radius: 12px;
+}
+.workspace .campaign-management-confirmation h4 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.workspace .campaign-management-confirmation p {
+  font-size: 13px;
+  line-height: 1.65;
+}
+.workspace .campaign-management-confirmation .campaign-controls {
+  margin-top: 14px;
+}
+.workspace .campaign-danger-button {
+  color: #fff;
+  background: #9a2e40;
+  border-color: #9a2e40;
+}
+.workspace .campaign-history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0 12px;
+}
+.workspace .campaign-history-filters [aria-pressed='true'] {
+  color: #fff;
+  background: var(--blue);
+  border-color: var(--blue);
 }
 @keyframes workspace-enter {
   from {
